@@ -13,6 +13,7 @@ public final class AudioEffectsImpl: NSObject {
   private let backend = AudioKitBackend()
   private let midi = MidiInput()
   private let bluetoothPairing = BluetoothMidiPairing()
+  private let inputs = AudioInputs()
 
   /// Event sinks, wired up by the ObjC++ layer to the generated emitters.
   @objc public var onLevels: ((NSDictionary) -> Void)?
@@ -20,6 +21,7 @@ public final class AudioEffectsImpl: NSObject {
   @objc public var onError: ((NSDictionary) -> Void)?
   @objc public var onMidiData: ((NSDictionary) -> Void)?
   @objc public var onMidiDevicesChanged: ((NSDictionary) -> Void)?
+  @objc public var onAudioRouteChanged: ((NSDictionary) -> Void)?
 
   @objc public override init() {
     super.init()
@@ -63,6 +65,12 @@ public final class AudioEffectsImpl: NSObject {
 
     midi.onDevicesChanged = { [weak self] count in
       self?.onMidiDevicesChanged?(["deviceCount": count])
+    }
+
+    // Headphones out, interface in: both arrive here, and both change the
+    // answer to "is it safe to monitor this out loud".
+    inputs.onRouteChange = { [weak self] payload in
+      self?.onAudioRouteChanged?(payload as NSDictionary)
     }
   }
 
@@ -305,6 +313,60 @@ public final class AudioEffectsImpl: NSObject {
     } else {
       AVAudioSession.sharedInstance().requestRecordPermission(completion)
     }
+  }
+
+  // MARK: - Inputs
+
+  @objc public func listAudioInputs(
+    completion: @escaping (Any?, NSError?) -> Void
+  ) {
+    runValue(completion) { self.inputs.list() }
+  }
+
+  @objc public func selectAudioInput(
+    _ inputId: String,
+    completion: @escaping (NSError?) -> Void
+  ) {
+    run(completion) { try self.inputs.select(inputId: inputId) }
+  }
+
+  @objc public func selectInputDataSource(
+    _ name: String,
+    completion: @escaping (NSError?) -> Void
+  ) {
+    run(completion) { try self.inputs.selectDataSource(named: name) }
+  }
+
+  /**
+   Channel selection spans both halves of this file: the range check
+   belongs to the session, which knows how many channels the routed port
+   has, and the reconnection belongs to the engine.
+   */
+  @objc public func selectInputChannel(
+    _ channel: Double,
+    completion: @escaping (NSError?) -> Void
+  ) {
+    run(completion) {
+      try self.backend.selectInputChannel(
+        Int(channel),
+        availableChannels: self.inputs.currentChannelCount
+      )
+    }
+  }
+
+  @objc public func getInputGain() -> NSNumber {
+    NSNumber(value: inputs.inputGain())
+  }
+
+  @objc public func setInputGain(
+    _ gain: Double,
+    completion: @escaping (NSError?) -> Void
+  ) {
+    run(completion) { try self.inputs.setInputGain(Float(gain)) }
+  }
+
+  @objc public func getRoundTripLatencyMs() -> NSNumber {
+    NSNumber(value: inputs.roundTripLatencyMs())
   }
 
   // MARK: - MIDI

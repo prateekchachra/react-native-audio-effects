@@ -38,6 +38,9 @@ final class AudioKitBackend {
 
   private var sources: [Int: SourceGraph] = [:]
   private var slotOwner: [Int: Int] = [:]  // effectId -> sourceId
+  /// Sources backed by the hardware input, so channel selection knows
+  /// whether the input node is actually connected to anything yet.
+  private var inputSources: Set<Int> = []
   private var nextId = 1
   private var configured = false
 
@@ -111,6 +114,7 @@ final class AudioKitBackend {
       }
       sources.removeAll()
       slotOwner.removeAll()
+      inputSources.removeAll()
       rootMixer.removeAllInputs()
       keepAlive.stop()
       engine.stop()
@@ -212,6 +216,7 @@ final class AudioKitBackend {
       nextId += 1
       let graph = SourceGraph(id: id, input: input, engine: engine)
       sources[id] = graph
+      inputSources.insert(id)
       rootMixer.addInput(graph.meter)
 
       // Other sources keep their chains across the bounce; they are
@@ -228,6 +233,68 @@ final class AudioKitBackend {
     }
   }
 
+  /**
+   Take one hardware channel from a multi-channel input, or all of them.
+
+   The two-input-interface case: a microphone on input 1 and a guitar on
+   input 2 arrive as a single two-channel stream, and the engine sums
+   them unless told otherwise. `channel` counts from 1; 0 restores every
+   channel.
+
+   Implemented with the input unit's `channelMap`, which selects which
+   hardware channels appear on the node's output bus. That changes the
+   node's output format, so the existing connection is stale afterwards
+   and has to be remade — and, as in `createMicrophone`, the engine has
+   to be stopped for the whole operation, because AVAudioEngine will not
+   accept an input reconnection on a running graph.
+
+   ## Unverified on hardware
+
+   `channelMap` is Apple's documented mechanism for this and it is what
+   every multi-input iOS recorder uses, but it could not be tested here:
+   the simulator has no multi-channel input, and the one interface this
+   needs to work with is the user's. If a Focusrite's second input is
+   still summed with its first after this call, that is the thing to
+   doubt first.
+   */
+  func selectInputChannel(_ channel: Int, availableChannels: Int) throws {
+    try queue.sync {
+      guard configured else { throw AudioEffectsError.notConfigured }
+      if channel > 0, availableChannels > 0, channel > availableChannels {
+        throw AudioEffectsError.inputChannelOutOfRange(
+          channel, availableChannels)
+      }
+
+      let wasRunning = engine.avEngine.isRunning
+      if wasRunning {
+        engine.stop()
+      }
+
+      let avEngine = engine.avEngine
+      let inputNode = avEngine.inputNode
+      inputNode.auAudioUnit.channelMap =
+        channel > 0 ? [NSNumber(value: channel - 1)] : nil
+
+      // Only touch the connection when something is actually listening to
+      // the input. Reading `engine.input` connects it as a side effect, so
+      // doing this unconditionally would open the microphone for an app
+      // that never asked for one.
+      if !inputSources.isEmpty, let input = engine.input {
+        avEngine.disconnectNodeOutput(inputNode)
+        avEngine.connect(inputNode, to: input.avAudioNode, format: nil)
+        engine.rebuildGraph()
+      }
+
+      if wasRunning {
+        do {
+          try engine.start()
+        } catch {
+          throw AudioEffectsError.engineFailed(error)
+        }
+      }
+    }
+  }
+
   func releaseSource(_ sourceId: Int) throws {
     try queue.sync {
       guard let graph = sources.removeValue(forKey: sourceId) else {
@@ -236,6 +303,7 @@ final class AudioKitBackend {
       for slot in graph.slots {
         slotOwner.removeValue(forKey: slot.id)
       }
+      inputSources.remove(sourceId)
       rootMixer.removeInput(graph.meter)
       graph.teardown()
       engine.rebuildGraph()

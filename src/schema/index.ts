@@ -74,6 +74,26 @@ export {
 export { formatNumber, formatValue, unitLabel } from './format';
 
 export {
+  ACOUSTIC_GUITAR_PROFILE,
+  BASS_PROFILE,
+  DRUMS_PROFILE,
+  ELECTRIC_GUITAR_PROFILE,
+  INPUT_KINDS,
+  INPUT_PROFILES,
+  KEYS_PROFILE,
+  LINE_PROFILE,
+  VOICE_PROFILE,
+  getInputKind,
+  getInputProfile,
+  suggestedProfile,
+  type ChainStep,
+  type InputKind,
+  type InputKindDescriptor,
+  type InputProfile,
+  type InstrumentType,
+} from './inputs';
+
+export {
   detune,
   frequencyToMidi,
   isBlackKey,

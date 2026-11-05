@@ -17,17 +17,20 @@ import {
   View,
 } from 'react-native';
 import {
-  AudioEngine,
   EFFECTS,
+  INPUT_PROFILES,
+  LiveInput,
   MidiInput,
   getEffect,
   isUsingHeadphones,
   midiToFrequency,
+  onAudioRouteChange,
   type Effect,
   type EffectType,
-  type Source,
+  type InstrumentType,
 } from 'react-native-audio-effects';
 import { EffectRack, darkTheme } from 'react-native-audio-effects/ui';
+import { InputPanel } from '../InputPanel';
 
 /** The voice effects, in the order they are most useful to reach for. */
 const VOICE_EFFECTS: EffectType[] = [
@@ -48,100 +51,152 @@ const EXTRA_EFFECTS: EffectType[] = [
 ];
 
 export function VoiceScreen() {
-  const engine = AudioEngine;
-  const [mic, setMic] = useState<Source>();
+  const [live, setLive] = useState<LiveInput>();
+  const [instrument, setInstrument] = useState<InstrumentType>('voice');
   const [effects, setEffects] = useState<Effect[]>([]);
   const [monitoring, setMonitoring] = useState(false);
-  const [headphones, setHeadphones] = useState(false);
+  const [safe, setSafe] = useState(false);
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
 
-  // Polled rather than subscribed: a route change has no event in this
-  // library yet, and the cost of asking is a property read. Unplugging
-  // headphones mid-note is exactly when a stale answer is dangerous.
+  // Route changes arrive as an event now. The previous version of this
+  // screen polled `isUsingHeadphones()` every second, because nothing
+  // reported a change; `onAudioRouteChange` is that report.
   useEffect(() => {
-    const check = () => setHeadphones(isUsingHeadphones());
-    check();
-    const timer = setInterval(check, 1000);
-    return () => clearInterval(timer);
-  }, []);
+    const read = () => setSafe(live ? live.canMonitor() : isUsingHeadphones());
+    read();
+    return onAudioRouteChange(read);
+  }, [live]);
 
-  // Pulling the headphones out drops monitoring immediately. Asking first
-  // would mean howling through the question.
-  useEffect(() => {
-    if (!headphones && monitoring) {
-      mic?.setVolume(0);
-      setMonitoring(false);
-      setStatus('Monitoring stopped — headphones unplugged.');
-    }
-  }, [headphones, monitoring, mic]);
+  // LiveInput drops monitoring itself when the route stops being safe —
+  // the mute happens before this listener runs, so there is no window in
+  // which the speaker is live. All this does is catch the UI up.
+  useEffect(
+    () =>
+      live?.onChange((input) => {
+        setMonitoring(input.isMonitoring);
+        setSafe(input.canMonitor());
+        setEffects([...input.effects]);
+      }),
+    [live]
+  );
 
-  const openMic = useCallback(async () => {
+  const open = useCallback(async () => {
     setBusy(true);
     setStatus(undefined);
     try {
-      // playAndRecord is what makes the engine expose an input at all.
-      await engine.configure({ category: 'playAndRecord', bufferFrames: 256 });
-      const source = await engine.createMicrophone();
-      setMic(source);
+      // One call: playAndRecord, the chosen port, the profile's buffer,
+      // the profile's chain, and the auto-mute subscription.
+      const opened = await LiveInput.open({ instrument });
+      setLive(opened);
+      setEffects([...opened.effects]);
+      if (opened.skipped.length > 0) {
+        setStatus(
+          `Not available on this platform, so left out: ${opened.skipped.join(
+            ', '
+          )}.`
+        );
+      }
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
-  }, [engine]);
+  }, [instrument]);
 
-  const toggleMonitor = useCallback(() => {
-    if (!mic) return;
-    const next = !monitoring;
-    if (next && !headphones) {
-      setStatus('Plug in headphones first — the speaker will feed back.');
-      return;
-    }
-    mic.setVolume(next ? 1 : 0);
-    setMonitoring(next);
-    setStatus(undefined);
-  }, [mic, monitoring, headphones]);
-
-  const addEffect = useCallback(
-    async (type: EffectType) => {
-      if (!mic) return;
+  const chooseInstrument = useCallback(
+    async (next: InstrumentType) => {
+      setInstrument(next);
+      if (!live) return;
       try {
-        const effect = await mic.addEffect(type);
-        setEffects((previous) => [...previous, effect]);
+        const applied = await live.setProfile(next);
+        setEffects([...live.effects]);
+        setStatus(
+          applied.skipped.length > 0
+            ? `Left out: ${applied.skipped.join(', ')}.`
+            : undefined
+        );
       } catch (error) {
         setStatus(error instanceof Error ? error.message : String(error));
       }
     },
-    [mic]
+    [live]
+  );
+
+  const toggleMonitor = useCallback(() => {
+    if (!live) return;
+    try {
+      live.monitor(!monitoring);
+      setMonitoring(live.isMonitoring);
+      setStatus(undefined);
+    } catch (error) {
+      // Thrown rather than ignored by design: a monitor button that
+      // silently does nothing reads as a broken microphone.
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  }, [live, monitoring]);
+
+  const addEffect = useCallback(
+    async (type: EffectType) => {
+      if (!live) return;
+      try {
+        await live.source.addEffect(type);
+        setEffects([...live.effects]);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [live]
   );
 
   const removeEffect = useCallback(
     async (effect: Effect) => {
-      if (!mic) return;
-      await mic.removeEffect(effect);
-      setEffects((previous) => previous.filter((e) => e !== effect));
+      if (!live) return;
+      await live.source.removeEffect(effect);
+      setEffects([...live.effects]);
     },
-    [mic]
+    [live]
   );
 
   useCarrierFromMidi(effects);
+
+  const profile = live?.profile;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.heading}>Voice</Text>
 
-      <View style={[styles.banner, headphones ? styles.ok : styles.warn]}>
+      <View style={[styles.banner, safe ? styles.ok : styles.warn]}>
         <Text style={styles.bannerText}>
-          {headphones
-            ? 'Headphones detected — safe to monitor.'
-            : 'Use headphones. Monitoring through the speaker feeds back.'}
+          {safe
+            ? profile && !profile.isAcoustic
+              ? `${profile.label} on a jack — nothing hears the room, so the ` +
+                'speaker is fine.'
+              : 'Headphones detected — safe to monitor.'
+            : 'Use headphones. A microphone through the speaker feeds back.'}
         </Text>
       </View>
 
-      {!mic ? (
+      <Text style={styles.subheading}>What is plugged in</Text>
+      <View style={styles.chips}>
+        {INPUT_PROFILES.map((candidate) => (
+          <Pressable
+            key={candidate.instrument}
+            onPress={() => chooseInstrument(candidate.instrument)}
+            style={[
+              styles.chip,
+              instrument === candidate.instrument && styles.chipOn,
+            ]}
+          >
+            <Text style={styles.chipLabel}>{candidate.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {profile ? <Text style={styles.hint}>{profile.description}</Text> : null}
+
+      {!live ? (
         <Pressable
-          onPress={openMic}
+          onPress={open}
           style={styles.primary}
           disabled={busy}
           accessibilityRole="button"
@@ -149,7 +204,7 @@ export function VoiceScreen() {
           {busy ? (
             <ActivityIndicator color={darkTheme.surface} />
           ) : (
-            <Text style={styles.primaryLabel}>Open microphone</Text>
+            <Text style={styles.primaryLabel}>Open input</Text>
           )}
         </Pressable>
       ) : (
@@ -167,8 +222,10 @@ export function VoiceScreen() {
 
       {status ? <Text style={styles.status}>{status}</Text> : null}
 
-      {mic ? (
+      {live ? (
         <>
+          <InputPanel live={live} onStatus={setStatus} />
+
           <Text style={styles.subheading}>Voice effects</Text>
           <View style={styles.chips}>
             {VOICE_EFFECTS.map((type) => (
@@ -194,10 +251,10 @@ export function VoiceScreen() {
           )}
 
           <Text style={styles.footnote}>
-            Latency is the buffer plus the device's own input and output delay,
-            so a lower buffer helps but cannot remove it. Wired headphones are
-            far better than Bluetooth here — Bluetooth adds 150–250 ms, which is
-            too much to sing against.
+            The round-trip figure above is measured, not guessed: input plus
+            output plus one buffer. Wired beats Bluetooth by an order of
+            magnitude here — Bluetooth lands past 150 ms, which cannot be sung
+            against whatever the buffer is set to.
           </Text>
         </>
       ) : null}
@@ -314,6 +371,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: darkTheme.control,
   },
+  chipOn: { backgroundColor: darkTheme.accent },
   chipOff: { opacity: 0.35 },
   chipLabel: {
     color: darkTheme.text,

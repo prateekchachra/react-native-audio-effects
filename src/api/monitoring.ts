@@ -52,3 +52,34 @@ export function isUsingHeadphones(): boolean {
 export function currentOutputRoute(): string {
   return NativeAudioEffects.getOutputRoute();
 }
+
+/**
+ * Whether monitoring out loud is safe *for this signal path*.
+ *
+ * Headphones make it safe, as {@link isUsingHeadphones} says. Without
+ * them it depends on whether anything in the path hears the room: a
+ * guitar on an interface into the speaker is merely loud, while a
+ * microphone into the speaker is a howl. Both halves have to be
+ * non-acoustic — a guitar profile fed from the built-in microphone is
+ * still a microphone.
+ *
+ * Unknown counts as acoustic. The wrong answer in one direction is a
+ * quiet monitor; in the other it is a room full of feedback.
+ *
+ * ```ts
+ * if (canMonitorSafely({ input, profile })) mic.setVolume(1);
+ * ```
+ */
+export function canMonitorSafely(
+  options: {
+    input?: { readonly kindInfo: { readonly isAcoustic: boolean } };
+    profile?: { readonly isAcoustic: boolean };
+  } = {}
+): boolean {
+  if (isUsingHeadphones()) {
+    return true;
+  }
+  const inputIsAcoustic = options.input?.kindInfo.isAcoustic ?? true;
+  const profileIsAcoustic = options.profile?.isAcoustic ?? true;
+  return !inputIsAcoustic && !profileIsAcoustic;
+}

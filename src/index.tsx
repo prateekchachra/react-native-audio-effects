@@ -27,6 +27,8 @@ export * from './schema';
 
 export type {
   AudioErrorEvent,
+  AudioInputInfo,
+  AudioRouteEvent,
   EngineOptions,
   LevelsEvent,
   LoadedSource,

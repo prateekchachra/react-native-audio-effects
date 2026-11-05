@@ -43,6 +43,12 @@ static NSString *RNAECodeForError(NSError *error)
     _impl.onMidiDevicesChanged = ^(NSDictionary *payload) {
       [weakSelf emitOnMidiDevicesChanged:payload];
     };
+
+    // Plugging an interface in or pulling headphones out is not something
+    // anyone calls a method to find out about.
+    _impl.onAudioRouteChanged = ^(NSDictionary *payload) {
+      [weakSelf emitOnAudioRouteChanged:payload];
+    };
   }
   return self;
 }
@@ -288,6 +294,55 @@ static void (^RNAEValueCompletion(RCTPromiseResolveBlock resolve,
                   reject:(RCTPromiseRejectBlock)reject
 {
   [_impl createMicrophoneWithCompletion:RNAEValueCompletion(resolve, reject)];
+}
+
+#pragma mark - Inputs
+
+- (void)listAudioInputs:(RCTPromiseResolveBlock)resolve
+                 reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl listAudioInputsWithCompletion:RNAEValueCompletion(resolve, reject)];
+}
+
+- (void)selectAudioInput:(NSString *)inputId
+                 resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl selectAudioInput:inputId
+               completion:RNAEVoidCompletion(resolve, reject)];
+}
+
+- (void)selectInputDataSource:(NSString *)name
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl selectInputDataSource:name
+                    completion:RNAEVoidCompletion(resolve, reject)];
+}
+
+- (void)selectInputChannel:(double)channel
+                   resolve:(RCTPromiseResolveBlock)resolve
+                    reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl selectInputChannel:channel
+                 completion:RNAEVoidCompletion(resolve, reject)];
+}
+
+- (NSNumber *)getInputGain
+{
+  return [_impl getInputGain];
+}
+
+- (void)setInputGain:(double)gain
+             resolve:(RCTPromiseResolveBlock)resolve
+              reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl setInputGain:gain completion:RNAEVoidCompletion(resolve, reject)];
+}
+
+- (NSNumber *)getRoundTripLatencyMs
+{
+  return [_impl getRoundTripLatencyMs];
 }
 
 #pragma mark - MIDI

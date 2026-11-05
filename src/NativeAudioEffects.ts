@@ -128,6 +128,62 @@ export type MidiDevicesChangedEvent = {
   deviceCount: number;
 };
 
+/**
+ * An audio input the system can see.
+ *
+ * One entry per *port* — a USB interface is one input with several
+ * channels, not several inputs.
+ */
+export type AudioInputInfo = {
+  /** Stable while the device stays attached. The platform's port UID. */
+  id: string;
+  /** What the hardware calls itself, e.g. `'Scarlett 2i2 USB'`. */
+  name: string;
+  /**
+   * Classification: `'builtInMic'`, `'headsetMic'`, `'audioInterface'`,
+   * `'bluetooth'`, `'lineIn'`, `'carAudio'`, `'virtual'` or `'unknown'`.
+   * See `INPUT_KINDS` in the schema.
+   */
+  kind: string;
+  /** The platform's own port type, unmodified, for cases this misses. */
+  portType: string;
+  /** Hardware channels the port offers. A 2i2 reports 2. */
+  channelCount: number;
+  /** Whether the session is currently taking input from this port. */
+  isSelected: boolean;
+  /**
+   * Selectable positions on a multi-element microphone — `'Front'`,
+   * `'Back'`, `'Bottom'`. Empty for everything else.
+   */
+  dataSources: string[];
+  /** The active data source, or `''` when the port has none. */
+  selectedDataSource: string;
+};
+
+/**
+ * The route changed: something was plugged in, unplugged, or reconfigured.
+ *
+ * Carries the new state rather than just a notification, because every
+ * consumer of this immediately asks the same two questions — what is the
+ * input now, and is the output still private.
+ */
+export type AudioRouteEvent = {
+  /**
+   * Why it changed: `'newDeviceAvailable'`, `'oldDeviceUnavailable'`,
+   * `'categoryChange'`, `'override'`, `'wakeFromSleep'`,
+   * `'noSuitableRouteForCategory'`, `'routeConfigurationChange'` or
+   * `'unknown'`.
+   */
+  reason: string;
+  /** The output port type, as {@link Spec.getOutputRoute} reports it. */
+  outputPort: string;
+  /** The new input, or empty strings when there is none. */
+  inputId: string;
+  inputName: string;
+  inputKind: string;
+  inputChannelCount: number;
+};
+
 /** An error that happened on the audio thread, outside any pending promise. */
 export type AudioErrorEvent = {
   /** Stable machine-readable code, e.g. `'STREAM_ERROR'`, `'UNDERRUN'`. */
@@ -317,11 +373,74 @@ export interface Spec extends TurboModule {
    */
   presentBluetoothMidiPairing(): Promise<void>;
 
+  // ----------------------------------------------------------------- input
+
+  /**
+   * Every audio input the system can currently offer.
+   *
+   * Only populated once the session is configured for recording — iOS
+   * does not enumerate inputs for a playback-only session — so this
+   * returns an empty list until `configure({ category: 'playAndRecord' })`
+   * has run.
+   */
+  listAudioInputs(): Promise<AudioInputInfo[]>;
+
+  /**
+   * Route input from a specific port.
+   *
+   * Takes effect for sources created afterwards and, on iOS, for a live
+   * microphone source already open — the session swaps underneath the
+   * engine. Rejects with `INPUT_NOT_FOUND` when the port has gone away,
+   * which is the normal outcome of a stale picker.
+   */
+  selectAudioInput(inputId: string): Promise<void>;
+
+  /**
+   * Choose a position on a multi-element microphone, by the name
+   * reported in `dataSources` — `'Front'`, `'Back'`, `'Bottom'`.
+   */
+  selectInputDataSource(name: string): Promise<void>;
+
+  /**
+   * Take a single hardware channel from a multi-channel input, counting
+   * from 1. Zero restores the default, which is every channel summed.
+   *
+   * This is the Focusrite case: a microphone on input 1 and a guitar on
+   * input 2 arrive as one two-channel stream, and summing them is not
+   * what anybody wants. Requires bouncing the engine, so it is a promise
+   * rather than a synchronous write.
+   */
+  selectInputChannel(channel: number): Promise<void>;
+
+  /** Hardware input gain, 0..1. Returns -1 where it cannot be read. */
+  getInputGain(): number;
+
+  /**
+   * Set hardware input gain, 0..1.
+   *
+   * Rejects with `INPUT_GAIN_FIXED` on hardware that does not allow it,
+   * which includes most interfaces — they have a knob instead, and the
+   * knob wins.
+   */
+  setInputGain(gain: number): Promise<void>;
+
+  /**
+   * Measured round-trip latency in milliseconds: input, output and one
+   * buffer.
+   *
+   * The number that decides whether live input is playable. Under about
+   * 15 ms is comfortable, 30 ms is noticeable, and Bluetooth lands past
+   * 150 ms where nothing can be played in time. Returns 0 before the
+   * session is configured.
+   */
+  getRoundTripLatencyMs(): number;
+
   readonly onLevels: CodegenTypes.EventEmitter<LevelsEvent>;
   readonly onProgress: CodegenTypes.EventEmitter<ProgressEvent>;
   readonly onError: CodegenTypes.EventEmitter<AudioErrorEvent>;
   readonly onMidiData: CodegenTypes.EventEmitter<MidiDataEvent>;
   readonly onMidiDevicesChanged: CodegenTypes.EventEmitter<MidiDevicesChangedEvent>;
+  readonly onAudioRouteChanged: CodegenTypes.EventEmitter<AudioRouteEvent>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('AudioEffects');

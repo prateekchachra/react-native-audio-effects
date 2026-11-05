@@ -27,6 +27,16 @@ enum AudioEffectsError: LocalizedError {
   /// The engine has no input, or the user has not granted the microphone.
   case microphoneUnavailable
   case microphoneDenied
+  /// The requested input port is no longer attached.
+  case inputNotFound(String)
+  /// The named data source is not one this port offers.
+  case inputDataSourceNotFound(String)
+  /// The hardware does not allow input gain to be set.
+  case inputGainFixed
+  /// A channel outside the selected input's channel count.
+  case inputChannelOutOfRange(Int, Int)
+  /// Selecting an input or a channel failed inside AVAudioSession.
+  case inputFailed(String, Error)
 
   var code: String {
     switch self {
@@ -46,6 +56,11 @@ enum AudioEffectsError: LocalizedError {
     case .midiNotEnabled: return "MIDI_NOT_ENABLED"
     case .microphoneUnavailable: return "MICROPHONE_UNAVAILABLE"
     case .microphoneDenied: return "MICROPHONE_DENIED"
+    case .inputNotFound: return "INPUT_NOT_FOUND"
+    case .inputDataSourceNotFound: return "INPUT_DATA_SOURCE_NOT_FOUND"
+    case .inputGainFixed: return "INPUT_GAIN_FIXED"
+    case .inputChannelOutOfRange: return "INPUT_CHANNEL_OUT_OF_RANGE"
+    case .inputFailed: return "INPUT_FAILED"
     }
   }
 
@@ -93,6 +108,25 @@ enum AudioEffectsError: LocalizedError {
     case .microphoneDenied:
       return
         "Microphone access was denied. The user can grant it in Settings."
+    case let .inputNotFound(id):
+      return
+        "No audio input with id \(id). It may have been unplugged, or the "
+        + "session may not be configured for recording yet."
+    case let .inputDataSourceNotFound(name):
+      return
+        "The current input has no data source called '\(name)'. Read "
+        + "dataSources from listAudioInputs() for the names it offers."
+    case .inputGainFixed:
+      return
+        "This input's gain cannot be set from software. Most audio "
+        + "interfaces have a hardware gain knob instead."
+    case let .inputChannelOutOfRange(channel, available):
+      return
+        "Input channel \(channel) does not exist: the selected input has "
+        + "\(available). Channels count from 1; pass 0 for all of them."
+    case let .inputFailed(what, underlying):
+      return
+        "Could not \(what): \(underlying.localizedDescription)"
     }
   }
 

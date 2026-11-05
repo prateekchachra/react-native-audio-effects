@@ -281,6 +281,53 @@ class AudioEffectsModule(reactContext: ReactApplicationContext) :
     )
   }
 
+  // -------------------------------------------------------------- inputs
+  //
+  // Input routing follows live input, which iOS has and this does not yet.
+  // Present and rejecting for the reason the MIDI methods are: a missing
+  // TurboModule method is a crash rather than a missing feature.
+  //
+  // When Android capture does land, most of this is `AudioManager`:
+  // `getDevices(GET_DEVICES_INPUTS)` enumerates and classifies ports,
+  // `AudioRecord.setPreferredDevice` selects one, and
+  // `AudioDeviceCallback` replaces the route-change notification. There is
+  // no equivalent of `setInputGain` — Android has never let an app set
+  // hardware input gain — so that one stays a rejection.
+
+  override fun listAudioInputs(promise: Promise) {
+    // An empty list rather than a rejection: a picker that shows "no
+    // inputs" is correct here, since none can be opened.
+    promise.resolve(Arguments.createArray())
+  }
+
+  override fun selectAudioInput(inputId: String, promise: Promise) {
+    promise.reject("INPUT_UNAVAILABLE", INPUT_UNSUPPORTED_MESSAGE)
+  }
+
+  override fun selectInputDataSource(name: String, promise: Promise) {
+    promise.reject("INPUT_UNAVAILABLE", INPUT_UNSUPPORTED_MESSAGE)
+  }
+
+  override fun selectInputChannel(channel: Double, promise: Promise) {
+    promise.reject("INPUT_UNAVAILABLE", INPUT_UNSUPPORTED_MESSAGE)
+  }
+
+  override fun getInputGain(): Double {
+    // -1 means "cannot be read", which is the truth; 0 would read as
+    // silence.
+    return -1.0
+  }
+
+  override fun setInputGain(gain: Double, promise: Promise) {
+    promise.reject("INPUT_GAIN_FIXED", INPUT_GAIN_MESSAGE)
+  }
+
+  override fun getRoundTripLatencyMs(): Double {
+    // Klarinet reports no latency figure and Oboe's is not reachable from
+    // here, so this would be a guess. Zero is the documented "unknown".
+    return 0.0
+  }
+
   // ---------------------------------------------------------------- midi
   //
   // Not yet implemented here. Android has the pieces — `android.media.midi`
@@ -322,6 +369,13 @@ class AudioEffectsModule(reactContext: ReactApplicationContext) :
     promise.reject("MIDI_UNSUPPORTED", MIDI_UNSUPPORTED_MESSAGE)
   }
 }
+
+private const val INPUT_UNSUPPORTED_MESSAGE =
+  "Choosing an audio input is not implemented on Android yet, because live " +
+    "input is not either. It is available on iOS."
+
+private const val INPUT_GAIN_MESSAGE =
+  "Android does not let an app set hardware input gain."
 
 private const val MIDI_UNSUPPORTED_MESSAGE =
   "MIDI input is not implemented on Android yet. It is available on iOS; " +

@@ -447,6 +447,94 @@ want it to sing. That needs nothing native — the MIDI layer writes
 `carrierFrequency`, and parameter writes are synchronous over JSI, so a
 key press costs no more than turning a knob.
 
+### Choosing the input
+
+A phone with an interface on USB-C has four plausible inputs, and
+`createMicrophone()` takes whichever one the system router picked.
+
+```ts
+await AudioEngine.configure({ category: 'playAndRecord' });
+
+const inputs = await listAudioInputs();
+// → [{ name: 'Scarlett 2i2 USB', kind: 'audioInterface', channelCount: 2, … }]
+
+const box = inputs.find((input) => input.kind === 'audioInterface');
+if (box) {
+  await selectAudioInput(box);
+  await selectInputChannel(2); // the guitar on input 2, not the mic on 1
+}
+```
+
+| Function                         | Notes                                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `listAudioInputs()`              | Empty until the session is `playAndRecord` — iOS does not enumerate inputs for playback.       |
+| `currentAudioInput()`            | The port being routed.                                                                         |
+| `selectAudioInput(input)`        | A request to the router, not a device handle. Rejects `INPUT_NOT_FOUND` on a stale id.         |
+| `selectInputPosition(n)`         | Front / Back / Bottom on a built-in mic.                                                       |
+| `selectInputChannel(n)`          | One hardware channel, counting from 1. `0` sums them all.                                      |
+| `inputGain()` / `setInputGain()` | Built-in mics only; interfaces reject with `INPUT_GAIN_FIXED` because the knob is the control. |
+| `roundTripLatencyMs()`           | Measured: input + output + one buffer.                                                         |
+| `latencyVerdict(ms)`             | `tight` / `playable` / `noticeable` / `unplayable`.                                            |
+| `onAudioRouteChange(fn)`         | Interface attached, headphones pulled.                                                         |
+
+`kind` is one of `builtInMic`, `headsetMic`, `audioInterface`,
+`bluetooth`, `lineIn`, `carAudio`, `virtual`, `unknown`. Each carries an
+`isAcoustic` flag, which is what decides feedback risk: a guitar on a
+jack into the speaker is loud, a microphone into the speaker is a howl.
+`unknown` is treated as acoustic, because that is the assumption that
+cannot cost you a room full of feedback.
+
+**Channel selection is unverified on hardware.** It sets the input unit's
+`channelMap` and bounces the engine, because that changes the node's
+output format. It is Apple's documented mechanism and what multi-input
+iOS recorders use, but the simulator has no multi-channel input, so if a
+2i2's second input still arrives summed with its first, this is the thing
+to doubt.
+
+### Input profiles
+
+A voice and a bass want opposite things from the same path — one wants
+everything under 85 Hz gone, the other keeps it as the point of the
+instrument. So the schema carries a starting chain per instrument.
+
+```ts
+const guitar = await LiveInput.open({
+  instrument: 'electricGuitar',
+  channel: 2,
+});
+
+if (guitar.canMonitor()) guitar.monitor(true);
+```
+
+`LiveInput.open()` does the whole setup: `playAndRecord`, the port, the
+profile's buffer, the profile's chain, the input gain where the hardware
+allows it — and one subscription that **mutes the source on a route
+change** before telling anyone, so pulling the headphones cannot leave a
+microphone monitoring into the speaker.
+
+| Profile          | Chain                                                      |
+| ---------------- | ---------------------------------------------------------- |
+| `voice`          | HPF 85 → gate → comp 3:1 → EQ (presence) → small room      |
+| `electricGuitar` | gate → distortion → EQ (scooped) → slapback → room         |
+| `acousticGuitar` | HPF 70 → gentle comp → EQ (soundhole boom out) → room      |
+| `bass`           | HPF 35 → comp 4:1 → EQ (weight + growl) → limiter          |
+| `keys`           | light comp → chorus → delay → room                         |
+| `drums`          | fast gate → comp 4:1 → EQ (kick + snap) → limiter          |
+| `line`           | trim only — anything already mixed wants no second opinion |
+
+`applyInputProfile(source, instrument)` works on any source, not just a
+live one, and replaces the chain rather than stacking on it.
+
+Effects the platform lacks are reported in `skipped`, not thrown: a
+guitar profile without its distortion still works, and refusing the other
+four links would be a worse answer than naming the missing one. Android
+has no distortion, so `electricGuitar` always reports it there.
+
+Profiles are schema, not presets — written against the same
+`ParamDescriptor` table as everything else, so the test suite catches a
+profile naming a parameter that does not exist or a value outside its
+range. It caught a 192-frame buffer on the way in.
+
 ### Permission
 
 ```xml

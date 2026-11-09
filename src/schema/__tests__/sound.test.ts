@@ -151,6 +151,56 @@ describe('moves are relative and convergent', () => {
   });
 });
 
+/**
+ * "Brighter" means at least three different things, and collapsing them
+ * is a real mistake this table made once: `airy` shipped as a plain
+ * alias of `bright`, so asking for sheen opened the filter instead.
+ *
+ * These assert the mechanisms stay distinct — not that any of them
+ * sounds right, which is a question for ears.
+ */
+describe('the three mechanisms of brightness', () => {
+  const eqBand = (spec: SoundSpec, key: string) =>
+    spec.chain.find((step) => step.type === 'parametricEq')?.params[key];
+
+  it('bright raises the ceiling; airy does not touch it', () => {
+    expect(cutoff(applyTraits(supersaw, ['bright']))!).toBeGreaterThan(
+      cutoff(supersaw)!
+    );
+    expect(cutoff(applyTraits(supersaw, ['airy']))).toBe(cutoff(supersaw));
+  });
+
+  it('airy puts a peak in the air band; bright broadens it', () => {
+    const airy = applyTraits(supersaw, ['airy']);
+    const bright = applyTraits(supersaw, ['bright']);
+    expect(eqBand(airy, 'band3Frequency')!).toBeGreaterThan(9000);
+    // Resonant, not shelved — the distinction the whole trait rests on.
+    expect(eqBand(airy, 'band3Q')!).toBeGreaterThan(eqBand(bright, 'band3Q')!);
+  });
+
+  it('present works the 3–5 kHz band and leaves the air alone', () => {
+    const present = applyTraits(supersaw, ['present']);
+    expect(eqBand(present, 'band2Frequency')!).toBeGreaterThan(2500);
+    expect(eqBand(present, 'band2Frequency')!).toBeLessThan(5000);
+    // Absent rather than zero: a trait writes only the keys it moves,
+    // and anything it leaves out keeps its schema default.
+    expect(eqBand(present, 'band3Gain') ?? 0).toBe(0);
+  });
+
+  it('warm and airy oppose each other up top', () => {
+    expect(eqBand(applyTraits(supersaw, ['warm']), 'band3Gain')!).toBeLessThan(
+      eqBand(applyTraits(supersaw, ['airy']), 'band3Gain')!
+    );
+  });
+
+  it('keeps resonance in the air band musical rather than whistling', () => {
+    // Said five times over. Past about Q 4 up here it stops being air
+    // and becomes a sine tone riding the signal.
+    const insistent = applyTraits(supersaw, Array(5).fill('airy'));
+    expect(eqBand(insistent, 'band3Q')!).toBeLessThan(4);
+  });
+});
+
 describe('validateSound', () => {
   it('catches an unknown effect', () => {
     expect(

@@ -138,7 +138,10 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
     name: 'warm',
     aliases: ['warmer', 'mellow', 'round', 'soft-top', 'smooth'],
     description: 'Top end rolled off and the air shelf pulled down.',
-    requires: [{ type: 'lowPassFilter', params: { cutoff: 12000 } }],
+    requires: [
+      { type: 'lowPassFilter', params: { cutoff: 12000 } },
+      { type: 'parametricEq', params: {} },
+    ],
     moves: [
       { effect: 'lowPassFilter', key: 'cutoff', toward: 2500, by: 0.5 },
       { effect: 'parametricEq', key: 'band3Gain', add: -2 },
@@ -146,12 +149,51 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'bright',
-    aliases: ['brighter', 'crisp', 'airy', 'open'],
-    description: 'Filter opened and the air shelf lifted.',
-    requires: [{ type: 'lowPassFilter', params: { cutoff: 8000 } }],
+    aliases: ['brighter', 'crisp', 'open'],
+    description:
+      'Ceiling removed: the filter opens and the top broadens. The ' +
+      'blunt instrument of the three — see airy and present for the ' +
+      'other two ways a sound gets brighter.',
+    requires: [
+      { type: 'lowPassFilter', params: { cutoff: 8000 } },
+      { type: 'parametricEq', params: {} },
+    ],
     moves: [
       { effect: 'lowPassFilter', key: 'cutoff', toward: 15000, by: 0.6 },
       { effect: 'parametricEq', key: 'band3Gain', add: 2 },
+      // Wide, so this reads as a shelf rather than a peak. Narrowing it
+      // is what `airy` does instead.
+      { effect: 'parametricEq', key: 'band3Q', toward: 0.7, by: 0.5 },
+    ],
+  },
+  {
+    name: 'airy',
+    aliases: ['air', 'sheen', 'sparkle', 'sizzle', 'shimmer'],
+    description:
+      'Resonance up in the air band — a peak around 11 kHz rather than ' +
+      'an open filter. This is the other thing people mean by ' +
+      '"brighter": not a higher ceiling but something ringing near it.',
+    requires: [{ type: 'parametricEq', params: {} }],
+    moves: [
+      { effect: 'parametricEq', key: 'band3Frequency', toward: 11000, by: 0.6 },
+      { effect: 'parametricEq', key: 'band3Gain', add: 3 },
+      // Narrow enough to ring, wide enough not to whistle. A Q past
+      // about 4 up here stops being air and starts being a tone.
+      { effect: 'parametricEq', key: 'band3Q', toward: 2.5, by: 0.6 },
+    ],
+  },
+  {
+    name: 'present',
+    aliases: ['presence', 'forward', 'cutting', 'upfront', 'edge'],
+    description:
+      'The 3–5 kHz band, where consonants and pick attack live. Makes a ' +
+      'sound closer rather than brighter — the third mechanism, and the ' +
+      'one that gets confused with volume.',
+    requires: [{ type: 'parametricEq', params: {} }],
+    moves: [
+      { effect: 'parametricEq', key: 'band2Frequency', toward: 3800, by: 0.6 },
+      { effect: 'parametricEq', key: 'band2Gain', add: 3 },
+      { effect: 'parametricEq', key: 'band2Q', toward: 1.2, by: 0.5 },
     ],
   },
   {

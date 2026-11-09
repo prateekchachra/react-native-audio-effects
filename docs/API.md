@@ -548,6 +548,88 @@ an app that never records never asks.
 
 ---
 
+## SoundAgent (`sound-design`)
+
+Type what you want; the synth becomes it, and plays.
+
+```ts
+const agent = new SoundAgent({ synth, rebuild });
+
+await agent.run('warm huge supersaw'); // the patch moves
+await agent.run('play a A#7 chord'); // it plays
+await agent.run('brighter'); // relative to what it is now
+await agent.run('jazz progression in F at 120');
+```
+
+**Nothing is saved.** There is no preset here on purpose: the
+instruction applies to the live patch, which is what makes "brighter"
+worth typing twice. Say it again and it goes further.
+
+### Traits are moves, not values
+
+A trait is a named delta — `warm`, `huge`, `plucky`, `gritty`, `spacey`
+— and most moves ease a parameter a fraction of the way toward a target
+rather than assigning it. Three consequences, all wanted: repeating a
+word means it more, it converges instead of oscillating, and the result
+depends on where the parameter already was. That last one is what makes
+the instruction relative.
+
+A trait declares the effects it needs (`requires`), so "warmer" on a
+patch with no filter adds one. It will not add an effect merely to turn
+it down: "clean" on a patch with no distortion is nothing to do.
+
+`SOUND_TRAITS`, `BASE_PATCHES` (`supersaw`, `pad`, `pluck`, `bass`,
+`lead`, `bell`) and `applyTraits()` are pure schema — no engine — so
+`validateSound()` catches a patch that names a parameter that does not
+exist or a value out of range before it reaches the DSP.
+
+### No model required
+
+`parseSoundRequest()` is a vocabulary parser: traits, patch names, chord
+symbols, named progressions, keys, tempos, voicings. `interpret` replaces
+it with a language model, the same bargain `SampleAgent` strikes — a hook
+rather than a dependency, because every model needs a key and the feature
+has to work without one. A model mainly buys phrasings the vocabulary has
+no entry for.
+
+Everything recognised comes back in `request.understood`, so a UI can
+show what it heard instead of silently doing something else.
+
+### Two kinds of change
+
+`PolySynth` can be retuned while it sounds — unison spread, stereo width,
+envelope, level and every effect parameter are live writes over JSI. Its
+**waveform and unison count are constructor options**: each voice is a
+native source, so changing how many oscillators a note uses means
+building new ones.
+
+So "warmer" never interrupts the sound and "make it a supersaw" needs a
+new synth. Pass `rebuild` and the agent does it; without one the change
+is reported in `needsRebuild` rather than silently skipped. Either way
+`result.changes` says what actually happened, in words.
+
+### Chords and progressions
+
+`parseChord()` reads the notation people write: `A#7`, `Dm7b5`, `CΔ`,
+`E♭maj7`, `A-7`, `C/G`, `C6/9`. Case is load-bearing — `m7` and `M7` are
+a minor and a major seventh — so ambiguous suffixes demand exact case
+while everything else stays forgiving.
+
+`PROGRESSIONS` are stored as roman numerals so one entry works in every
+key: `ii-V-I`, `turnaround`, `minor-ii-V-i`, `blues`, `coltrane`, `pop`,
+`circle`. A genre word implies one, and `jazz` also implies a rootless
+voicing — the bass has the root and the fifth says nothing, so plain
+triads sound thin.
+
+Voicings: `close`, `spread`, `rootless`, `shell`.
+
+**Timing.** Progressions are scheduled with JavaScript timers, which
+jitter by a few milliseconds. Inaudible on held chords, which is what
+this plays; a tight arpeggio would need scheduling the engine does not
+expose yet.
+
+---
+
 ## Hooks
 
 | Hook                               | Returns                            |

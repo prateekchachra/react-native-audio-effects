@@ -74,6 +74,38 @@ export {
 export { formatNumber, formatValue, unitLabel } from './format';
 
 export {
+  BASE_PATCHES,
+  GENERATOR_BOUNDS,
+  SOUND_TRAITS,
+  applyTraits,
+  getBasePatch,
+  getTrait,
+  validateSound,
+  type EnvelopeSpec,
+  type GeneratorMove,
+  type GeneratorSpec,
+  type ParamMove,
+  type SoundSpec,
+  type SoundTrait,
+} from './sound';
+
+export {
+  CHORD_QUALITIES,
+  PROGRESSIONS,
+  chordForNumeral,
+  chordNotes,
+  getProgression,
+  parseChord,
+  parseKey,
+  realiseProgression,
+  type Chord,
+  type ChordQuality,
+  type NamedProgression,
+  type ProgressionStep,
+  type Voicing,
+} from './chords';
+
+export {
   ACOUSTIC_GUITAR_PROFILE,
   BASS_PROFILE,
   DRUMS_PROFILE,

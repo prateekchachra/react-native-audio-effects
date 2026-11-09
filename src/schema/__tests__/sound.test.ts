@@ -1,0 +1,197 @@
+/**
+ * What can be tested about a sound without hearing it.
+ *
+ * Not whether "warm" sounds warm — only an ear settles that. What is
+ * testable is that the machinery is wired the way the table says: that
+ * warm moves the cutoff *down*, that saying it twice moves it further,
+ * that it converges rather than overshooting, and that no trait can
+ * produce a patch the engine would reject. Those are the failures that
+ * would otherwise be mistaken for bad taste.
+ */
+
+import { describe, expect, it } from '@jest/globals';
+import {
+  BASE_PATCHES,
+  SOUND_TRAITS,
+  applyTraits,
+  getBasePatch,
+  getTrait,
+  validateSound,
+  type SoundSpec,
+} from '../index';
+
+const supersaw = getBasePatch('supersaw')!;
+
+const cutoff = (spec: SoundSpec) =>
+  spec.chain.find((step) => step.type === 'lowPassFilter')?.params.cutoff;
+
+describe('base patches', () => {
+  it('are all valid', () => {
+    for (const patch of BASE_PATCHES) {
+      expect(validateSound(patch)).toEqual([]);
+    }
+  });
+
+  it('includes the supersaw, detuned and spread', () => {
+    expect(supersaw.generator.waveform).toBe('sawtooth');
+    expect(supersaw.generator.unison).toBe(7);
+    expect(supersaw.generator.unisonSpread).toBeGreaterThan(20);
+    // Detune alone only beats in mono; the width is the point.
+    expect(supersaw.generator.unisonPan).toBe(1);
+  });
+});
+
+describe('traits', () => {
+  it('have unique names and aliases', () => {
+    const words = SOUND_TRAITS.flatMap((trait) => [
+      trait.name,
+      ...trait.aliases,
+    ]);
+    expect(new Set(words).size).toBe(words.length);
+  });
+
+  it('only move parameters that exist, in effects that exist', () => {
+    // Every trait applied to every base: if a move names a parameter
+    // wrongly, the result fails validation here rather than silently
+    // doing nothing at runtime.
+    const problems: string[] = [];
+    for (const base of BASE_PATCHES) {
+      for (const trait of SOUND_TRAITS) {
+        const result = applyTraits(base, [trait.name]);
+        for (const problem of validateSound(result)) {
+          problems.push(`${base.name} + ${trait.name}: ${problem}`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('survives every trait applied at once', () => {
+    const everything = applyTraits(
+      supersaw,
+      SOUND_TRAITS.map((trait) => trait.name)
+    );
+    expect(validateSound(everything)).toEqual([]);
+  });
+
+  it('resolves aliases', () => {
+    expect(getTrait('warmer')?.name).toBe('warm');
+    expect(getTrait('MASSIVE')?.name).toBe('huge');
+    expect(getTrait('vibrato')?.name).toBe('wobbly');
+    expect(getTrait('nonsense')).toBeUndefined();
+  });
+
+  it('ignores words it does not know rather than throwing', () => {
+    const result = applyTraits(supersaw, ['warm', 'banana']);
+    expect(result.traits).toEqual(['warm']);
+  });
+});
+
+describe('moves are relative and convergent', () => {
+  it('warm lowers the cutoff, bright raises it', () => {
+    expect(cutoff(applyTraits(supersaw, ['warm']))!).toBeLessThan(
+      cutoff(supersaw)!
+    );
+    expect(cutoff(applyTraits(supersaw, ['bright']))!).toBeGreaterThan(
+      cutoff(supersaw)!
+    );
+  });
+
+  it('says it twice and means it more', () => {
+    const once = applyTraits(supersaw, ['warm']);
+    const twice = applyTraits(supersaw, ['warm', 'warm']);
+    expect(cutoff(twice)!).toBeLessThan(cutoff(once)!);
+  });
+
+  it('converges on the target instead of overshooting', () => {
+    // Ten "warmer"s must not walk past 2500 Hz and keep going.
+    const insistent = applyTraits(supersaw, Array(10).fill('warm'));
+    expect(cutoff(insistent)!).toBeGreaterThanOrEqual(2400);
+    expect(cutoff(insistent)!).toBeLessThan(2600);
+  });
+
+  it('is relative to what is already there', () => {
+    // The same instruction from a darker starting point lands lower.
+    const fromBright = applyTraits(applyTraits(supersaw, ['bright']), ['warm']);
+    const fromDark = applyTraits(applyTraits(supersaw, ['dark']), ['warm']);
+    expect(cutoff(fromDark)!).toBeLessThan(cutoff(fromBright)!);
+  });
+
+  it('adds the effect a move needs when it is missing', () => {
+    const bell = getBasePatch('bell')!;
+    expect(bell.chain.some((step) => step.type === 'lowPassFilter')).toBe(
+      false
+    );
+    const warmed = applyTraits(bell, ['warm']);
+    expect(warmed.chain.some((step) => step.type === 'lowPassFilter')).toBe(
+      true
+    );
+  });
+
+  it('does not add an effect just to back it off', () => {
+    // "clean" reduces drive. On a patch with no distortion there is
+    // nothing to do, and inserting one to turn it down would be absurd.
+    const cleaned = applyTraits(supersaw, ['clean']);
+    expect(cleaned.chain.some((step) => step.type === 'distortion')).toBe(
+      false
+    );
+  });
+
+  it('keeps unison a whole number within its bounds', () => {
+    const huge = applyTraits(getBasePatch('bass')!, ['huge', 'huge', 'fat']);
+    expect(Number.isInteger(huge.generator.unison)).toBe(true);
+    expect(huge.generator.unison).toBeLessThanOrEqual(8);
+  });
+
+  it('records provenance without mutating the base', () => {
+    const before = JSON.stringify(supersaw);
+    const result = applyTraits(supersaw, ['huge', 'gritty']);
+    expect(result.traits).toEqual(['huge', 'gritty']);
+    expect(JSON.stringify(supersaw)).toBe(before);
+  });
+});
+
+describe('validateSound', () => {
+  it('catches an unknown effect', () => {
+    expect(
+      validateSound({
+        name: 'x',
+        generator: { waveform: 'sine' },
+        chain: [{ type: 'warpDrive' as never, params: {} }],
+      })
+    ).toEqual(['chain[0] is not an effect: "warpDrive"']);
+  });
+
+  it('catches a parameter the effect does not have', () => {
+    expect(
+      validateSound({
+        name: 'x',
+        generator: { waveform: 'sine' },
+        chain: [{ type: 'reverb', params: { wetness: 0.5 } }],
+      })
+    ).toEqual(['"reverb" has no parameter "wetness"']);
+  });
+
+  it('catches an out-of-range value', () => {
+    const problems = validateSound({
+      name: 'x',
+      generator: { waveform: 'sine' },
+      chain: [{ type: 'delay', params: { feedback: 1.5 } }],
+    });
+    expect(problems[0]).toMatch(/delay.feedback is 1.5, outside 0..0.95/);
+  });
+
+  it('catches a duplicated effect and a bad envelope', () => {
+    const problems = validateSound({
+      name: 'x',
+      generator: { waveform: 'sine', envelope: { sustain: 4 } },
+      chain: [
+        { type: 'reverb', params: {} },
+        { type: 'reverb', params: {} },
+      ],
+    });
+    expect(problems).toHaveLength(2);
+    expect(problems.join(' ')).toMatch(/sustain/);
+    expect(problems.join(' ')).toMatch(/twice/);
+  });
+});

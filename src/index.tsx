@@ -55,6 +55,13 @@ export type {
   Unsubscribe,
 } from './midi';
 
+export { SoundAgent, parseSoundRequest, soundVocabulary } from './sound';
+export type {
+  SoundAgentOptions,
+  SoundAgentResult,
+  SoundRequest,
+} from './sound';
+
 export {
   SampleAgent,
   attributionFor,

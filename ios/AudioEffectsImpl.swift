@@ -12,6 +12,23 @@ import Foundation
 public final class AudioEffectsImpl: NSObject {
   private let backend = AudioKitBackend()
   private let midi = MidiInput()
+  /**
+   CoreMIDI calls are made here, never on the caller's thread.
+
+   `MIDIClientCreateWithBlock` does not return until the MIDI server
+   answers it, and the server is a separate process that can be slow,
+   restarting, or -- in the simulator, where `com.apple.midiserver.sim`
+   regularly drops its XPC connection -- absent entirely, in which case
+   it never answers at all. React Native delivers these calls on the main
+   thread, so running them inline freezes the whole app at launch: the
+   engine never reports ready and no screen ever mounts. There is no way
+   to cancel a CoreMIDI call once made, so the only real defence is to
+   make it somewhere that blocking is survivable.
+   */
+  private let midiQueue = DispatchQueue(
+    label: "audioeffects.midi.calls",
+    qos: .userInitiated
+  )
   private let bluetoothPairing = BluetoothMidiPairing()
   private let inputs = AudioInputs()
 
@@ -134,6 +151,49 @@ public final class AudioEffectsImpl: NSObject {
         amplitude: amplitude?.floatValue ?? 0.5
       )
     }
+  }
+
+  // MARK: - Sampler
+
+  @objc public func createSampler(
+    completion: @escaping (Any?, NSError?) -> Void
+  ) {
+    runValue(completion) { try self.backend.createSampler() }
+  }
+
+  @objc public func loadSamplerSample(
+    _ sourceId: Double,
+    uri: String,
+    rootNote: NSNumber?,
+    lowNote: NSNumber?,
+    highNote: NSNumber?,
+    completion: @escaping (Any?, NSError?) -> Void
+  ) {
+    runValue(completion) {
+      try self.backend.loadSamplerSample(
+        sourceId: Int(sourceId),
+        uri: uri,
+        // 60 is middle C: the note a one-shot is most often recorded at,
+        // and the one a caller who does not say has in mind.
+        rootNote: rootNote?.intValue ?? 60,
+        lowNote: lowNote?.intValue ?? 0,
+        highNote: highNote?.intValue ?? 127
+      )
+    }
+  }
+
+  @objc public func samplerNoteOn(_ sourceId: Double, note: Double, velocity: Double) {
+    backend.samplerNoteOn(
+      sourceId: Int(sourceId), note: Int(note), velocity: Int(velocity)
+    )
+  }
+
+  @objc public func samplerNoteOff(_ sourceId: Double, note: Double) {
+    backend.samplerNoteOff(sourceId: Int(sourceId), note: Int(note))
+  }
+
+  @objc public func samplerAllNotesOff(_ sourceId: Double) {
+    backend.samplerAllNotesOff(sourceId: Int(sourceId))
   }
 
   @objc public func releaseSource(
@@ -375,15 +435,17 @@ public final class AudioEffectsImpl: NSObject {
     _ enabled: Bool,
     completion: @escaping (NSError?) -> Void
   ) {
-    run(completion) {
-      if enabled {
-        do {
-          try self.midi.start()
-        } catch let error as MidiError {
-          throw error.asAudioEffectsError
+    midiQueue.async {
+      self.run(completion) {
+        if enabled {
+          do {
+            try self.midi.start()
+          } catch let error as MidiError {
+            throw error.asAudioEffectsError
+          }
+        } else {
+          self.midi.stop()
         }
-      } else {
-        self.midi.stop()
       }
     }
   }
@@ -391,18 +453,20 @@ public final class AudioEffectsImpl: NSObject {
   @objc public func listMidiDevices(
     completion: @escaping (Any?, NSError?) -> Void
   ) {
-    runValue(completion) { self.midi.devices() }
+    midiQueue.async { self.runValue(completion) { self.midi.devices() } }
   }
 
   @objc public func connectMidiDevice(
     _ deviceId: String,
     completion: @escaping (NSError?) -> Void
   ) {
-    run(completion) {
-      do {
-        try self.midi.connect(deviceId: deviceId)
-      } catch let error as MidiError {
-        throw error.asAudioEffectsError
+    midiQueue.async {
+      self.run(completion) {
+        do {
+          try self.midi.connect(deviceId: deviceId)
+        } catch let error as MidiError {
+          throw error.asAudioEffectsError
+        }
       }
     }
   }
@@ -411,7 +475,9 @@ public final class AudioEffectsImpl: NSObject {
     _ deviceId: String,
     completion: @escaping (NSError?) -> Void
   ) {
-    run(completion) { self.midi.disconnect(deviceId: deviceId) }
+    midiQueue.async {
+      self.run(completion) { self.midi.disconnect(deviceId: deviceId) }
+    }
   }
 
   @objc public func presentBluetoothMidiPairing(

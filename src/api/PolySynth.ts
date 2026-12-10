@@ -35,6 +35,7 @@ import { AudioEngine } from './AudioEngine';
 import type { Effect } from './Effect';
 import type { EffectLike } from './EffectLike';
 import type { Source } from './Source';
+import { MAX_VOICE_SOURCES } from './voicePool';
 
 /**
  * One effect across a whole voice pool.
@@ -120,17 +121,6 @@ export class VoiceStackEffect implements EffectLike {
  *   instead of re-attacking on every note.
  * - `portamento` — legato, plus the pitch glides rather than jumps.
  */
-/**
- * Ceiling on simultaneously allocated voice sources.
- *
- * Not a musical limit but a graph one. AVAudioEngine starts failing
- * somewhere past a hundred attached nodes, and each source contributes
- * about six of them — oscillator, envelope, fader, panner, mixer, meter —
- * before a single effect is added. Measured: sixteen sources reached 106
- * attached nodes on their own and the first addEffect killed the engine.
- * Eight keeps the pool near fifty and leaves room for a chain on top.
- */
-const MAX_VOICE_SOURCES = 8;
 
 export type PlayMode = 'poly' | 'mono' | 'legato' | 'portamento';
 

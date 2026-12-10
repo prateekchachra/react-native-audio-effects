@@ -25,10 +25,13 @@ import {
 import {
   MidiInput,
   PolySynth,
+  Sampler,
   SoundAgent,
   envelopeDefaults,
+  search,
   soundVocabulary,
   type PolySynthOptions,
+  type SampledInstrument,
   type SoundAgentResult,
   type VoiceStackEffect,
 } from 'react-native-audio-effects';
@@ -37,12 +40,46 @@ import { EffectRack, Keyboard, darkTheme } from 'react-native-audio-effects/ui';
 /** Phrasings worth trying first, and a hint of the range. */
 const EXAMPLES = [
   'warm huge supersaw',
+  'jazzy piano',
+  'less decay',
+  'more reverb, shorter release',
+  'play a CM7 on an electric piano',
   'play a A#7 chord',
   'jazz progression in F on a supersaw',
   'brighter',
   'gritty aggressive bass, blues in E at 95bpm',
   'loop a lush pad, spacey',
 ];
+
+/**
+ * Find a recording for an instrument, through Openverse.
+ *
+ * Nothing pitched is bundled with this app — the sample files it ships
+ * are performances and drum one-shots, and a 75-second piano piece
+ * stretched across a keyboard is not an instrument. So the sampler is
+ * fed from a search instead, which also means the licence is always
+ * someone else's to state: `attributionFor` has it.
+ *
+ * Returning undefined is a normal outcome, not a failure. The agent
+ * falls back to the nearest patch and reports the substitution.
+ */
+async function findSample(
+  instrument: SampledInstrument
+): Promise<string | undefined> {
+  try {
+    const results = await search({
+      terms: instrument.query,
+      // One-shots: a long loop mapped across the keys is a different
+      // instrument on every note.
+      maxDurationSec: 10,
+      loop: false,
+      understood: {},
+    });
+    return results[0]?.url;
+  } catch {
+    return undefined;
+  }
+}
 
 export function SoundDesignScreen() {
   const [synth, setSynth] = useState<PolySynth>();
@@ -59,6 +96,10 @@ export function SoundDesignScreen() {
   // must not hold a stale pool.
   const synthRef = useRef<PolySynth | undefined>(undefined);
   synthRef.current = synth;
+
+  // One sampler for the lifetime of the screen. It is created empty and
+  // silent; the first request naming a real instrument fills it.
+  const samplerRef = useRef<Sampler | undefined>(undefined);
 
   const rebuild = useCallback(
     async (options: PolySynthOptions): Promise<PolySynth> => {
@@ -105,12 +146,40 @@ export function SoundDesignScreen() {
       }
       synthRef.current = created;
       setSynth(created);
-      setAgent(new SoundAgent({ synth: created, rebuild, octave: 4 }));
+
+      // A sampler is iOS-only, so its absence is normal rather than an
+      // error: without one the agent substitutes a patch and says so.
+      let sampler: Sampler | undefined;
+      try {
+        sampler = await Sampler.create();
+        if (cancelled) {
+          await sampler.dispose();
+          sampler = undefined;
+        }
+      } catch {
+        sampler = undefined;
+      }
+      samplerRef.current = sampler;
+
+      setAgent(
+        new SoundAgent({
+          synth: created,
+          sampler,
+          rebuild,
+          octave: 4,
+          provideSample: findSample,
+          // Light the keys the agent is playing, so a progression can be
+          // watched as well as heard.
+          onNotes: (notes) => setActiveNotes([...notes]),
+        })
+      );
     })();
 
     return () => {
       cancelled = true;
       created?.dispose().catch(() => {});
+      samplerRef.current?.dispose().catch(() => {});
+      samplerRef.current = undefined;
     };
   }, [rebuild]);
 
@@ -148,6 +217,29 @@ export function SoundDesignScreen() {
     },
     [agent]
   );
+
+  /**
+   * Back to the starting sound.
+   *
+   * Worth a button of its own rather than only a typed word: the words
+   * are relative, so after a dozen of them there is no phrase that means
+   * "as it was", and hunting for one is exactly when you want a way out.
+   */
+  const reset = useCallback(async () => {
+    if (!agent) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const next = await agent.reset();
+      setResult(next);
+      setEffects([...agent.synth.effects]);
+      setActiveNotes([]);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [agent]);
 
   const vocabulary = useMemo(() => soundVocabulary(), []);
 
@@ -190,6 +282,15 @@ export function SoundDesignScreen() {
           ) : (
             <Text style={styles.goLabel}>Go</Text>
           )}
+        </Pressable>
+        <Pressable
+          onPress={reset}
+          style={styles.reset}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel="Back to the starting sound"
+        >
+          <Text style={styles.resetLabel}>Reset</Text>
         </Pressable>
       </View>
 
@@ -290,6 +391,8 @@ export function SoundDesignScreen() {
         {vocabulary.patches.join(' · ')}
         {'\n\n'}
         {vocabulary.progressions.join(' · ')}
+        {'\n\n'}
+        {`more / less / no  +  ${vocabulary.parameters.join(' · ')}`}
       </Text>
 
       <Text style={styles.footnote}>
@@ -335,6 +438,20 @@ const styles = StyleSheet.create({
     backgroundColor: darkTheme.accent,
     minWidth: 64,
     alignItems: 'center',
+  },
+  reset: {
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: darkTheme.track,
+    alignItems: 'center',
+  },
+  resetLabel: {
+    color: darkTheme.textMuted,
+    fontFamily: darkTheme.fontFamily,
+    fontSize: 15,
+    fontWeight: '600',
   },
   stop: {
     padding: 13,

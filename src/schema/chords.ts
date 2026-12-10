@@ -23,7 +23,7 @@
  * irrelevant for playing, which is what this is for.
  */
 
-import { SEMITONES_PER_OCTAVE, octaveStart } from './music';
+import { SEMITONES_PER_OCTAVE, noteName, octaveStart } from './music';
 
 /** A chord shape: a name and the semitones above the root that sound. */
 export interface ChordQuality {
@@ -570,7 +570,95 @@ export function chordForNumeral(
     return undefined;
   }
 
-  return { symbol: numeral.trim(), root, quality };
+  // Named as the chord it is, not as the numeral it came from. A
+  // progression realised in F is Gm7 C7 Fmaj7, and showing "iim7 V7
+  // Imaj7" tells a player nothing about what their hands are doing --
+  // the notes were always right, only the label was the input echoed
+  // back.
+  const rootName = noteName(root + octaveStart(4)).replace(/-?\d+$/, '');
+  return { symbol: `${rootName}${written}`, root, quality };
+}
+
+/**
+ * Place a chord in the register nearest the one before it.
+ *
+ * ## Why a progression needs this
+ *
+ * `chordNotes` stacks every chord from its own root in a fixed octave,
+ * which is correct for one chord and wrong for a sequence: a ii-V-I in F
+ * comes out with its guide tones at F5, then E4, then E5 — the line
+ * leaping an octave between chords instead of moving by a semitone. The
+ * notes are right and the music is not, and in a rootless voicing, where
+ * there is no root to anchor the ear, it reads as plain dissonance.
+ *
+ * Voice leading is the fix every keyboard player applies without
+ * thinking: keep the hand still and let each note move to the nearest
+ * available one. Here that means choosing, for each note, the octave
+ * that sits closest to where the previous chord was.
+ *
+ * The first chord has nothing to lead from and is returned untouched.
+ */
+export function voiceLead(
+  notes: readonly number[],
+  previous: readonly number[] | undefined
+): number[] {
+  if (!previous || previous.length === 0 || notes.length === 0) {
+    return [...notes];
+  }
+
+  // The register the hand is already in.
+  const centre =
+    previous.reduce((sum, note) => sum + note, 0) / previous.length;
+
+  const placed = notes.map((note) => {
+    let best = note;
+    let bestDistance = Math.abs(note - centre);
+    // Search a few octaves either way: more than this is not voice
+    // leading, it is transposition.
+    for (let shift = -3; shift <= 3; shift++) {
+      const candidate = note + shift * SEMITONES_PER_OCTAVE;
+      if (candidate < 0 || candidate > 127) {
+        continue;
+      }
+      const distance = Math.abs(candidate - centre);
+      if (distance < bestDistance) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  });
+
+  // Two notes of one chord cannot share a pitch; if the octave choice
+  // collapsed them together, lift the later one.
+  const seen = new Set<number>();
+  const unique = placed.map((note) => {
+    let value = note;
+    while (seen.has(value)) {
+      value += SEMITONES_PER_OCTAVE;
+    }
+    seen.add(value);
+    return value;
+  });
+
+  return unique.sort((a, b) => a - b);
+}
+
+/** Total semitone movement between two chords, for testing and display. */
+export function voiceMovement(
+  from: readonly number[],
+  to: readonly number[]
+): number {
+  if (from.length === 0 || to.length === 0) {
+    return 0;
+  }
+  // Each note's distance to the nearest note of the other chord: what a
+  // listener follows, rather than a pairing by index.
+  return to.reduce(
+    (total, note) =>
+      total + Math.min(...from.map((other) => Math.abs(note - other))),
+    0
+  );
 }
 
 /** `"F"` or `"F#"` → a pitch class. Undefined when it is not a note. */

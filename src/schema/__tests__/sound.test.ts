@@ -245,3 +245,56 @@ describe('validateSound', () => {
     expect(problems.join(' ')).toMatch(/twice/);
   });
 });
+
+describe('the piano problem', () => {
+  const epiano = getBasePatch('epiano');
+
+  it('answers to the words people actually type', () => {
+    expect(epiano).toBeDefined();
+    for (const word of ['piano', 'rhodes', 'electric piano', 'keys']) {
+      expect(epiano!.aliases).toContain(word);
+    }
+  });
+
+  it('is struck and decaying, not held', () => {
+    // The thing that makes a key sound like a key rather than an organ:
+    // it starts at once and falls away while the note is still down.
+    const envelope = epiano!.generator.envelope!;
+    expect(envelope.attack).toBeLessThanOrEqual(5);
+    expect(envelope.decay).toBeGreaterThanOrEqual(1000);
+    expect(envelope.sustain).toBeLessThan(0.5);
+  });
+
+  it('keeps the detune narrow enough to play chords', () => {
+    // A piano part is chords. Seven saws would leave one voice.
+    expect(epiano!.generator.unison ?? 1).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('soothing', () => {
+  it('replaces the waveform, because the word is about the tone', () => {
+    // No amount of filtering makes a sawtooth restful; it makes a quiet
+    // sawtooth. This is one of the few traits allowed to do this.
+    const out = applyTraits(getBasePatch('supersaw')!, ['soothing']);
+    expect(out.generator.waveform).toBe('sine');
+  });
+
+  it('keeps a band of midrange rather than only cutting the top', () => {
+    const out = applyTraits(getBasePatch('pad')!, ['soothing']);
+    expect(out.chain.some((step) => step.type === 'bandPassFilter')).toBe(true);
+  });
+
+  it('softens the strike instead of just lowering the level', () => {
+    const base = getBasePatch('pluck')!;
+    const out = applyTraits(base, ['soothing']);
+    const before = base.generator.envelope!.attack!;
+    const after = out.generator.envelope!.attack!;
+    expect(after).toBeGreaterThan(before);
+  });
+
+  it('answers to calm and restful', () => {
+    for (const word of ['calm', 'soothe', 'restful', 'tender']) {
+      expect(getTrait(word)?.name).toBe('soothing');
+    }
+  });
+});

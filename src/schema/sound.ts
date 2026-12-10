@@ -59,6 +59,15 @@ export interface GeneratorSpec {
 export interface SoundSpec {
   readonly name: string;
   readonly description?: string;
+  /**
+   * Other words that name this patch.
+   *
+   * Only patches need these. A trait's aliases are words for the same
+   * adjustment; a patch's are words for the same instrument, which is
+   * what someone types when they want a piano and do not care what the
+   * synth calls its piano.
+   */
+  readonly aliases?: readonly string[];
   readonly generator: GeneratorSpec;
   /** Effects in signal order. */
   readonly chain: readonly ChainStep[];
@@ -131,6 +140,16 @@ export interface SoundTrait {
   readonly generator?: readonly GeneratorMove[];
   /** Replace the waveform outright. Few traits should. */
   readonly waveform?: Waveform;
+  /**
+   * The trait that undoes this one, where there is one.
+   *
+   * What "less bright" is answered with. Without it the negation is
+   * dropped and the word applies forwards, so asking for less of
+   * something gives you more of it. Only declare a genuine inverse: a
+   * near-enough opposite is worse than admitting there is none, because
+   * the caller can say so instead of quietly doing the wrong thing.
+   */
+  readonly opposite?: string;
 }
 
 export const SOUND_TRAITS: readonly SoundTrait[] = [
@@ -149,6 +168,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'bright',
+    opposite: 'dark',
     aliases: ['brighter', 'crisp', 'open'],
     description:
       'Ceiling removed: the filter opens and the top broadens. The ' +
@@ -198,6 +218,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'dark',
+    opposite: 'bright',
     aliases: ['darker', 'muffled', 'closed', 'dull'],
     description: 'Filter well down — further than warm goes.',
     requires: [{ type: 'lowPassFilter', params: { cutoff: 8000 } }],
@@ -205,6 +226,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'huge',
+    opposite: 'tight',
     aliases: ['big', 'massive', 'epic', 'wall', 'enormous'],
     description:
       'More oscillators, wider apart, in a bigger room. Detune alone ' +
@@ -222,6 +244,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'tight',
+    opposite: 'huge',
     aliases: ['dry', 'focused', 'close', 'small'],
     description: 'Room and tail pulled back in.',
     moves: [
@@ -254,6 +277,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'gritty',
+    opposite: 'clean',
     aliases: ['dirty', 'crunchy', 'saturated', 'driven', 'fuzzy'],
     description: 'Soft clipping, pushed.',
     requires: [{ type: 'distortion', params: { drive: 8, mix: 1 } }],
@@ -261,6 +285,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'clean',
+    opposite: 'gritty',
     aliases: ['pure', 'hifi', 'undistorted'],
     description: 'Drive backed out.',
     moves: [
@@ -288,6 +313,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'thin',
+    opposite: 'fat',
     aliases: ['thinner', 'telephone', 'lofi-thin'],
     description: 'Bottom removed.',
     requires: [{ type: 'highPassFilter', params: { cutoff: 120 } }],
@@ -295,6 +321,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'fat',
+    opposite: 'thin',
     aliases: ['fatter', 'thick', 'weighty', 'beefy'],
     description: 'Low shelf lifted and the stack thickened.',
     requires: [{ type: 'parametricEq', params: {} }],
@@ -306,6 +333,7 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'aggressive',
+    opposite: 'gentle',
     aliases: ['angry', 'harsh', 'brutal', 'hard'],
     description: 'Driven and squashed.',
     requires: [
@@ -319,11 +347,35 @@ export const SOUND_TRAITS: readonly SoundTrait[] = [
   },
   {
     name: 'gentle',
+    opposite: 'aggressive',
     aliases: ['polite', 'light', 'easy'],
     description: 'Compression and drive eased off.',
     moves: [
       { effect: 'compressor', key: 'ratio', toward: 2, by: 0.6 },
       { effect: 'distortion', key: 'drive', toward: 2, by: 0.6 },
+    ],
+  },
+  {
+    name: 'soothing',
+    aliases: ['calm', 'soothe', 'restful', 'tender'],
+    description:
+      'A band of midrange kept and the edges taken off: the strike ' +
+      'softened, the tail lengthened, the level eased back. One of the ' +
+      'few traits that replaces the waveform, because the word is about ' +
+      'the tone itself and no amount of filtering makes a sawtooth ' +
+      'restful -- it only makes it a quiet sawtooth.',
+    waveform: 'sine',
+    requires: [
+      { type: 'bandPassFilter', params: { center: 1200, bandwidth: 2.5 } },
+    ],
+    moves: [
+      { effect: 'bandPassFilter', key: 'center', toward: 800, by: 0.5 },
+      { effect: 'bandPassFilter', key: 'bandwidth', toward: 2.8, by: 0.5 },
+    ],
+    generator: [
+      { key: 'attack', toward: 80, by: 0.5 },
+      { key: 'release', toward: 900, by: 0.5 },
+      { key: 'amplitude', toward: 0.45, by: 0.4 },
     ],
   },
   {
@@ -467,6 +519,32 @@ export const BASE_PATCHES: readonly SoundSpec[] = [
     ],
   },
   {
+    name: 'epiano',
+    aliases: ['electric piano', 'piano', 'rhodes', 'wurli', 'keys'],
+    description:
+      'Struck and decaying, with the tine wobble that makes it read as ' +
+      'jazz. Not a piano -- a subtractive synth cannot be one, since a ' +
+      'piano is a hundred inharmonic strings -- but it is what a piano ' +
+      'asked of an oscillator should sound like. For the real thing, ' +
+      'load a sample.',
+    generator: {
+      waveform: 'sine',
+      unison: 2,
+      unisonSpread: 5,
+      unisonPan: 0.3,
+      amplitude: 0.6,
+      // Struck, not blown: no attack to speak of, a long fall, and a
+      // sustain floor low enough that a held chord thins out the way a
+      // real one does rather than sitting there like an organ.
+      envelope: { attack: 3, decay: 1600, sustain: 0.2, release: 500 },
+    },
+    chain: [
+      { type: 'lowPassFilter', params: { cutoff: 4000, resonance: 0.8 } },
+      { type: 'tremolo', params: { rate: 4.5, depth: 0.2 } },
+      { type: 'reverb', params: { roomSize: 0.45, mix: 0.18 } },
+    ],
+  },
+  {
     name: 'bell',
     description: 'Sine, struck. Decays and does not come back.',
     generator: {
@@ -551,6 +629,28 @@ export function applyTraits(
   spec: SoundSpec,
   words: readonly string[]
 ): SoundSpec {
+  const traits: SoundTrait[] = [];
+  for (const word of words) {
+    const trait = getTrait(word);
+    if (trait) {
+      traits.push(trait);
+    }
+  }
+  return applyTraitObjects(spec, traits);
+}
+
+/**
+ * The same, for traits that were built rather than looked up.
+ *
+ * An adjustment ("less decay") becomes a one-move trait and comes
+ * through here, so there is one application path: one place that clamps,
+ * one place that honours `requires`, one place that knows an envelope
+ * field is not a chain parameter.
+ */
+export function applyTraitObjects(
+  spec: SoundSpec,
+  traits: readonly SoundTrait[]
+): SoundSpec {
   let generator: GeneratorSpec = {
     ...spec.generator,
     envelope: { ...DEFAULT_ENVELOPE, ...spec.generator.envelope },
@@ -561,11 +661,7 @@ export function applyTraits(
   }));
   const applied: string[] = [];
 
-  for (const word of words) {
-    const trait = getTrait(word);
-    if (!trait) {
-      continue;
-    }
+  for (const trait of traits) {
     applied.push(trait.name);
 
     // Add what the trait needs before moving anything, so a cutoff move

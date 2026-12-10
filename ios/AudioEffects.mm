@@ -217,6 +217,48 @@ static void (^RNAEValueCompletion(RCTPromiseResolveBlock resolve,
   [_impl setEnvelopeParameter:sourceId key:key value:value];
 }
 
+#pragma mark - Sampler
+
+- (void)createSampler:(JS::NativeAudioEffects::SamplerOptions &)options
+              resolve:(RCTPromiseResolveBlock)resolve
+               reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl createSamplerWithCompletion:RNAEValueCompletion(resolve, reject)];
+}
+
+- (void)loadSamplerSample:(double)sourceId
+                      uri:(NSString *)uri
+                  options:(JS::NativeAudioEffects::SamplerOptions &)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject
+{
+  std::optional<double> rootNote = options.rootNote();
+  std::optional<double> lowNote = options.lowNote();
+  std::optional<double> highNote = options.highNote();
+
+  [_impl loadSamplerSample:sourceId
+                       uri:uri
+                  rootNote:rootNote.has_value() ? @(*rootNote) : nil
+                   lowNote:lowNote.has_value() ? @(*lowNote) : nil
+                  highNote:highNote.has_value() ? @(*highNote) : nil
+                completion:RNAEValueCompletion(resolve, reject)];
+}
+
+- (void)samplerNoteOn:(double)sourceId note:(double)note velocity:(double)velocity
+{
+  [_impl samplerNoteOn:sourceId note:note velocity:velocity];
+}
+
+- (void)samplerNoteOff:(double)sourceId note:(double)note
+{
+  [_impl samplerNoteOff:sourceId note:note];
+}
+
+- (void)samplerAllNotesOff:(double)sourceId
+{
+  [_impl samplerAllNotesOff:sourceId];
+}
+
 - (void)gateSource:(double)sourceId on:(BOOL)on
 {
   [_impl gateSource:sourceId on:on];

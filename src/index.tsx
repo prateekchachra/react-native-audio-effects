@@ -35,6 +35,8 @@ export type {
   OscillatorOptions,
   ParameterChange,
   ProgressEvent,
+  SamplerOptions,
+  SamplerSample,
 } from './NativeAudioEffects';
 
 export {

@@ -281,6 +281,38 @@ class AudioEffectsModule(reactContext: ReactApplicationContext) :
     )
   }
 
+  // ------------------------------------------------------------- sampler
+  //
+  // Klarinet has no sampler, and building one means writing voice
+  // allocation and resampling against Oboe -- a real piece of DSP rather
+  // than a mapping table, so it is not stubbed here pretending to be
+  // close. Present and rejecting for the reason the MIDI methods are: a
+  // missing TurboModule method is a crash, not a missing feature.
+  //
+  // The note events are the awkward part: they are synchronous `void` in
+  // the spec, so they cannot reject. They do nothing, which is safe only
+  // because `createSampler` already refused -- there is no way to hold a
+  // sampler id on this platform, so nothing can reach them with a real one.
+
+  override fun createSampler(options: ReadableMap, promise: Promise) {
+    promise.reject("EFFECT_UNAVAILABLE", SAMPLER_UNSUPPORTED_MESSAGE)
+  }
+
+  override fun loadSamplerSample(
+    sourceId: Double,
+    uri: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
+    promise.reject("EFFECT_UNAVAILABLE", SAMPLER_UNSUPPORTED_MESSAGE)
+  }
+
+  override fun samplerNoteOn(sourceId: Double, note: Double, velocity: Double) = Unit
+
+  override fun samplerNoteOff(sourceId: Double, note: Double) = Unit
+
+  override fun samplerAllNotesOff(sourceId: Double) = Unit
+
   // -------------------------------------------------------------- inputs
   //
   // Input routing follows live input, which iOS has and this does not yet.
@@ -369,6 +401,11 @@ class AudioEffectsModule(reactContext: ReactApplicationContext) :
     promise.reject("MIDI_UNSUPPORTED", MIDI_UNSUPPORTED_MESSAGE)
   }
 }
+
+private const val SAMPLER_UNSUPPORTED_MESSAGE =
+  "The sampler is not implemented on Android yet. Klarinet has no sampler, " +
+    "so it needs voice allocation and resampling written against Oboe. It " +
+    "is available on iOS."
 
 private const val INPUT_UNSUPPORTED_MESSAGE =
   "Choosing an audio input is not implemented on Android yet, because live " +

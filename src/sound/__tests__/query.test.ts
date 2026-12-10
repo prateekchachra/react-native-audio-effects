@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from '@jest/globals';
 import { parseSoundRequest, soundVocabulary } from '../query';
+import { chordNotes, realiseProgression } from '../../schema';
 
 describe('parseSoundRequest', () => {
   it('reads "play a A#7 chord"', () => {
@@ -25,8 +26,10 @@ describe('parseSoundRequest', () => {
     );
     expect(request.base).toBe('supersaw');
     expect(request.progression?.name).toBe('ii-V-I');
-    // Jazz implies a rootless voicing; triads would sound thin.
-    expect(request.voicing).toBe('rootless');
+    // Was rootless, which is how a pianist voices this over a bass
+    // player. With nothing playing the root it came out as two floating
+    // guide tones, quiet enough to be reported as silence.
+    expect(request.voicing).toBe('close');
     expect(request.tempo).toBe(120);
   });
 
@@ -115,5 +118,68 @@ describe('parseSoundRequest', () => {
     expect(vocabulary.traits).toContain('warm');
     expect(vocabulary.patches).toContain('supersaw');
     expect(vocabulary.progressions).toContain('ii–V–I');
+  });
+});
+
+describe('naming an instrument', () => {
+  it('reads "piano" as the electric piano patch', () => {
+    expect(parseSoundRequest('jazzy piano').base).toBe('epiano');
+  });
+
+  it('is not fooled by the shorter alias inside the longer one', () => {
+    // "electric piano" contains "piano"; longest match has to win, or
+    // the table's order silently decides which patch you get.
+    expect(parseSoundRequest('play a CM7 on an electric piano').base).toBe(
+      'epiano'
+    );
+  });
+
+  it('still reads the chord alongside the instrument', () => {
+    const request = parseSoundRequest('play a CM7 on an electric piano');
+    expect(request.chord?.symbol).toBe('CM7');
+  });
+
+  it('reads rhodes and wurli as the same instrument', () => {
+    expect(parseSoundRequest('a rhodes').base).toBe('epiano');
+    expect(parseSoundRequest('a wurli').base).toBe('epiano');
+  });
+
+  it('leaves the other patches alone', () => {
+    expect(parseSoundRequest('warm huge supersaw').base).toBe('supersaw');
+    expect(parseSoundRequest('loop a lush pad').base).toBe('pad');
+  });
+});
+
+describe('a genre has to be audible on its own', () => {
+  it('never defaults to a voicing that leaves out the root', () => {
+    // A rootless voicing is two guide tones that work because a bass
+    // player is holding the root. Nothing here plays bass, so defaulting
+    // to one produces two floating notes that are easy to mistake for
+    // silence -- which is exactly how it was reported.
+    const thin: string[] = [];
+    for (const phrase of ['jazz', 'blues', 'pop', 'soul']) {
+      const request = parseSoundRequest(`${phrase} progression in F`);
+      const voicing = request.voicing ?? 'close';
+      if (!request.progression) {
+        continue;
+      }
+      const steps = realiseProgression(request.progression, request.key ?? 0);
+      for (const step of steps) {
+        const notes = chordNotes(step.chord, { octave: 4, voicing });
+        if (notes.length < 3) {
+          thin.push(
+            `${phrase}/${voicing}: ${step.chord.symbol} has ${notes.length}`
+          );
+        }
+      }
+    }
+    expect(thin).toEqual([]);
+  });
+
+  it('still offers rootless to anyone who asks for it', () => {
+    // Removing it would be the wrong fix: it is correct with a bass.
+    expect(parseSoundRequest('play a ii-V-I rootless').voicing).toBe(
+      'rootless'
+    );
   });
 });

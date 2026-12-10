@@ -14,6 +14,8 @@ enum AudioEffectsError: LocalizedError {
   case effectUnavailable(String)
   case unknownEffect(String)
   case unknownWaveform(String)
+  /// A sampler call addressed a source that is not a sampler.
+  case notASampler(Int)
   case fileNotFound(String)
   /// A remote sample could not be fetched. Carries the URL and the reason.
   case downloadFailed(String, String)
@@ -46,6 +48,7 @@ enum AudioEffectsError: LocalizedError {
     case .effectUnavailable: return "EFFECT_UNAVAILABLE"
     case .unknownEffect: return "UNKNOWN_EFFECT"
     case .unknownWaveform: return "UNKNOWN_WAVEFORM"
+    case .notASampler: return "NOT_A_SAMPLER"
     case .fileNotFound: return "FILE_NOT_FOUND"
     case .downloadFailed: return "DOWNLOAD_FAILED"
     case .decodeFailed: return "DECODE_FAILED"
@@ -80,6 +83,10 @@ enum AudioEffectsError: LocalizedError {
       return "Unknown effect type '\(type)'."
     case let .unknownWaveform(waveform):
       return "Unknown waveform '\(waveform)'."
+    case let .notASampler(id):
+      return
+        "Source \(id) is not a sampler. Create one with createSampler() "
+        + "before loading a sample into it."
     case let .fileNotFound(uri):
       return "Could not open an audio file at \(uri)."
     case let .downloadFailed(url, reason):

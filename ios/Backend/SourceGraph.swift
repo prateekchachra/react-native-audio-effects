@@ -69,6 +69,15 @@ final class SourceGraph {
    transport carried across.
    */
   private(set) var player: AudioPlayer?
+  /**
+   Polyphonic sampler; nil for every other kind of source.
+
+   Unlike a generator it needs no `AmplitudeEnvelope`: it envelopes each
+   voice itself. Sharing one envelope across a polyphonic instrument
+   would gate every sounding note together, so the second note of a
+   chord would cut the first.
+   */
+  let sampler: SamplerNode?
   /// Generator for oscillator sources; nil for files.
   let generator: GeneratorNode?
 
@@ -188,6 +197,7 @@ final class SourceGraph {
   ) {
     self.id = id
     self.player = player
+    self.sampler = nil
     self.generator = nil
     self.fileURL = fileURL
     self.durationSec = durationSec
@@ -215,6 +225,7 @@ final class SourceGraph {
     self.id = id
     self.player = nil
     self.generator = nil
+    self.sampler = nil
     self.input = input
     self.fileURL = nil
     self.durationSec = 0
@@ -229,6 +240,7 @@ final class SourceGraph {
     self.id = id
     self.player = nil
     self.generator = generator
+    self.sampler = nil
     self.fileURL = nil
     self.durationSec = 0
     self.engine = engine
@@ -239,9 +251,34 @@ final class SourceGraph {
     rebuild()
   }
 
+  /**
+   Sampler source.
+
+   `head` hangs straight off the sampler with no envelope between them:
+   the instrument shapes its own voices, and `setEnvelopeParameter`
+   forwards to it rather than to a node here.
+   */
+  init(id: Int, sampler: SamplerNode, engine: AudioEngine) {
+    self.id = id
+    self.player = nil
+    self.generator = nil
+    self.sampler = sampler
+    self.fileURL = nil
+    self.durationSec = 0
+    self.engine = engine
+    self.file = nil
+    self.head = Fader(sampler.node, gain: 1)
+    self.meter = Fader(output, gain: 1)
+    rebuild()
+  }
+
   /// Apply an ADSR parameter. Times arrive in milliseconds, as the schema
   /// declares them; AudioKit wants seconds.
   func setEnvelopeParameter(_ key: String, _ value: Float) {
+    if let sampler {
+      sampler.setEnvelopeParameter(key, value)
+      return
+    }
     guard let envelope else { return }
     switch key {
     case "attack": envelope.attackDuration = max(value / 1000, 0.0001)

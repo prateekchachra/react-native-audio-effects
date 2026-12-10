@@ -175,6 +175,79 @@ final class AudioKitBackend {
     }
   }
 
+  // MARK: - Sampler
+
+  func createSampler() throws -> Int {
+    try queue.sync {
+      let id = nextId
+      nextId += 1
+      let graph = SourceGraph(id: id, sampler: SamplerNode(), engine: engine)
+      sources[id] = graph
+      rootMixer.addInput(graph.meter)
+      engine.rebuildGraph()
+      return id
+    }
+  }
+
+  /**
+   Load, or replace, the sample a sampler plays.
+
+   Goes through the same `FileImporter` as `loadFile`, so a sampler
+   accepts everything a player does -- remote URLs included, which is
+   what makes auditioning downloaded samples work at all.
+   */
+  func loadSamplerSample(
+    sourceId: Int,
+    uri: String,
+    rootNote: Int,
+    lowNote: Int,
+    highNote: Int
+  ) throws -> [String: Any] {
+    try queue.sync {
+      guard let graph = sources[sourceId] else {
+        throw AudioEffectsError.sourceNotFound(sourceId)
+      }
+      guard let sampler = graph.sampler else {
+        throw AudioEffectsError.notASampler(sourceId)
+      }
+
+      let imported = try FileImporter.import(uri: uri)
+      sampler.load(
+        file: imported.file,
+        rootNote: rootNote,
+        lowNote: lowNote,
+        highNote: highNote
+      )
+
+      return [
+        "durationSec": imported.durationSec,
+        "sampleRate": imported.sampleRate,
+        "channels": imported.channelCount,
+        "rootNote": sampler.rootNote,
+      ]
+    }
+  }
+
+  /**
+   Note events.
+
+   Synchronous and off the serial queue on purpose: these are key
+   presses, and `queue.sync` on every note would put the audio queue's
+   latency in the path of playing a chord. Dunne schedules its own MIDI
+   events thread-safely.
+   */
+  func samplerNoteOn(sourceId: Int, note: Int, velocity: Int) {
+    sources[sourceId]?.sampler?.noteOn(note, velocity: velocity)
+  }
+
+  func samplerNoteOff(sourceId: Int, note: Int) {
+    sources[sourceId]?.sampler?.noteOff(note)
+  }
+
+  func samplerAllNotesOff(sourceId: Int) {
+    sources[sourceId]?.sampler?.allNotesOff()
+  }
+
   /**
    Open the microphone as a source.
 

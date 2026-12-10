@@ -42,19 +42,27 @@
  */
 
 import {
+  applyAdjustments,
   applyTraits,
+  chooseInstrument,
   chordNotes,
   getBasePatch,
+  voiceLead,
   realiseProgression,
   validateSound,
   type Chord,
   type EffectType,
+  type GeneratorSpec,
+  type InstrumentChoice,
   type ProgressionStep,
+  type SampledInstrument,
   type SoundSpec,
   type Voicing,
 } from '../schema';
 import { isEffectAvailable } from '../api/capabilities';
 import type { PolySynth, PolySynthOptions } from '../api/PolySynth';
+import type { Sampler } from '../api/Sampler';
+import { unisonForPolyphony } from '../api/voicePool';
 import { parseSoundRequest, type SoundRequest } from './query';
 
 /** What one run did. */
@@ -71,18 +79,42 @@ export interface SoundAgentResult {
    * available, so the waveform or unison count was left alone.
    */
   readonly needsRebuild?: PolySynthOptions;
+  /** Which instrument played, and why. */
+  readonly instrument?: InstrumentChoice;
   /** What it started playing, if anything. */
   readonly performance?: {
     readonly chords: readonly string[];
     readonly tempo: number;
     readonly voicing: Voicing;
     readonly loop: boolean;
+    /** True when this was the remembered performance, played again. */
+    readonly replayed?: boolean;
   };
 }
 
 export interface SoundAgentOptions {
   /** The synth to drive. */
   synth: PolySynth;
+  /**
+   * A sampler to use when the request names a real instrument.
+   *
+   * Without one, "piano" falls back to the nearest patch and the result
+   * says which substitution was made rather than quietly sounding like
+   * a synth.
+   */
+  sampler?: Sampler;
+  /**
+   * Find a recording for an instrument. Returns a URI, or undefined when
+   * nothing was found.
+   *
+   * A hook for the same reason `interpret` is one: fetching samples means
+   * a network and a source, and the agent should not care which. The
+   * example app wires this to the Openverse search already in
+   * `src/samples`.
+   */
+  provideSample?: (
+    instrument: SampledInstrument
+  ) => Promise<string | undefined>;
   /**
    * Build a replacement synth when the waveform or unison count has to
    * change. Without it those changes are reported, not made.
@@ -96,6 +128,16 @@ export interface SoundAgentOptions {
    * A model mainly buys phrasings the vocabulary has no entry for.
    */
   interpret?: (prompt: string) => Promise<SoundRequest> | SoundRequest;
+  /**
+   * Called whenever the set of sounding notes changes.
+   *
+   * What a keyboard display hangs off. The agent plays through timers
+   * rather than through the UI, so without this the on-screen keys stay
+   * dark while a progression runs and there is no way to see whether
+   * anything is being played at all — which makes silence impossible to
+   * tell apart from a chord that never fired.
+   */
+  onNotes?: (notes: readonly number[]) => void;
   /** Fallback tempo when a request names none. */
   tempo?: number;
   /** Octave chords are played in. Scientific pitch notation. */
@@ -115,6 +157,26 @@ export class SoundAgent {
   private specValue: SoundSpec;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private playing = false;
+  /** Which instrument the last run settled on. */
+  private choice: InstrumentChoice = { kind: 'generator' };
+  /** The instrument the sampler currently holds a recording for. */
+  private loadedInstrument: SampledInstrument | undefined;
+  /**
+   * The last thing played, kept so that changing the sound can be heard.
+   *
+   * "brighter" names no notes, so without this it shapes the patch and
+   * plays nothing -- which is indistinguishable from having lost the
+   * chord. The sound was never lost; there was simply nothing sounding
+   * to demonstrate it on.
+   */
+  private lastPerformed:
+    | {
+        steps: readonly ProgressionStep[];
+        tempo: number;
+        voicing: Voicing;
+        loop: boolean;
+      }
+    | undefined;
 
   constructor(options: SoundAgentOptions) {
     this.options = options;
@@ -158,10 +220,82 @@ export class SoundAgent {
       (this.options.interpret ?? parseSoundRequest)(prompt)
     );
 
-    const sound = await this.applySound(request);
+    if (request.reset) {
+      return { ...(await this.reset()), request };
+    }
+
+    // Decide what is playing before shaping it: a request for a piano is
+    // a request for a different instrument, not a different filter, and
+    // the patch work below is only meaningful for the oscillators.
+    this.choice = chooseInstrument(prompt, {
+      samplerAvailable: this.options.sampler !== undefined,
+    });
+
+    const sampled = await this.prepareSampler();
+    const sound = await this.applySound(request, sampled);
     const performance = this.perform(request);
 
-    return { ...sound, request, performance };
+    return { ...sound, request, performance, instrument: this.choice };
+  }
+
+  /**
+   * Forget everything and go back to the starting sound.
+   *
+   * Stops what is playing, empties the effect chain, drops the
+   * accumulated patch and forgets the remembered chord. The traits are
+   * deliberately relative — "brighter" means brighter *than it is now* —
+   * which is what makes them worth typing twice, and also what makes a
+   * way back necessary: after enough of them there is no phrase that
+   * means "as it was".
+   *
+   * The oscillators are left alone unless a `rebuild` was supplied,
+   * since waveform and unison count cannot change without a new synth.
+   */
+  async reset(): Promise<SoundAgentResult> {
+    this.stop();
+    this.lastPerformed = undefined;
+    this.loadedInstrument = undefined;
+    this.choice = { kind: 'generator' };
+
+    const changes: string[] = [];
+
+    // Remove in reverse: each removal rebuilds the chain, and walking
+    // backwards means the indices ahead of the one being removed have
+    // not moved.
+    const chain = [...this.synthValue.effects].reverse();
+    for (const effect of chain) {
+      await this.synthValue.removeEffect(effect);
+      changes.push(`removed ${effect.type}`);
+    }
+
+    const generator = STARTING_SPEC.generator;
+    if (this.options.rebuild && this.needsNewOscillators(generator)) {
+      this.synthValue = await this.options.rebuild({
+        waveform: generator.waveform,
+        unison: generator.unison ?? 1,
+      });
+      changes.push(`rebuilt: ${generator.waveform ?? 'same wave'}, unison 1`);
+    }
+
+    this.specValue = { ...STARTING_SPEC };
+    changes.push('back to the starting sound');
+
+    return {
+      request: { traits: [], understood: {} },
+      spec: this.specValue,
+      changes,
+      skipped: [],
+      instrument: this.choice,
+    };
+  }
+
+  /** Whether the current spec's oscillators differ from `wanted`. */
+  private needsNewOscillators(wanted: GeneratorSpec): boolean {
+    const current = this.specValue.generator;
+    return (
+      wanted.waveform !== current.waveform ||
+      (wanted.unison ?? 1) !== (current.unison ?? 1)
+    );
   }
 
   /** Stop a running progression and release every note. */
@@ -171,16 +305,90 @@ export class SoundAgent {
     }
     this.timers = [];
     this.playing = false;
-    this.synthValue.allNotesOff();
+    this.voice.allNotesOff();
+    this.options.onNotes?.([]);
   }
 
   // ------------------------------------------------------------ the sound
 
+  /**
+   * Make sure the sampler holds the instrument that was asked for.
+   *
+   * Returns the words to report. Fetching is the host's job through
+   * `provideSample`; when it finds nothing the run falls back to the
+   * oscillators rather than playing silence, and says so.
+   */
+  private async prepareSampler(): Promise<string[]> {
+    if (this.choice.kind !== 'sampler') {
+      return [];
+    }
+    const { instrument } = this.choice;
+    const sampler = this.options.sampler;
+    if (!sampler) {
+      return [];
+    }
+    if (this.loadedInstrument?.name === instrument.name) {
+      return [];
+    }
+    if (!this.options.provideSample) {
+      this.choice = {
+        kind: 'generator',
+        substituteFor: instrument,
+        patch: instrument.fallbackPatch,
+      };
+      return [
+        `no way to fetch a ${instrument.name} sample, so ` +
+          `${instrument.fallbackPatch} stands in for it`,
+      ];
+    }
+
+    const uri = await this.options.provideSample(instrument);
+    if (!uri) {
+      this.choice = {
+        kind: 'generator',
+        substituteFor: instrument,
+        patch: instrument.fallbackPatch,
+      };
+      return [
+        `found no ${instrument.name} sample, so ` +
+          `${instrument.fallbackPatch} stands in for it`,
+      ];
+    }
+
+    await sampler.loadSample(uri, { rootNote: instrument.rootNote });
+    this.loadedInstrument = instrument;
+    return [`sampled ${instrument.name}`];
+  }
+
+  /** Whatever is sounding: the sampler when one is chosen, else the synth. */
+  private get voice(): {
+    noteOn(note: number): void;
+    noteOff(note: number): void;
+    allNotesOff(): void;
+  } {
+    const sampler = this.options.sampler;
+    if (this.choice.kind === 'sampler' && sampler) {
+      return {
+        noteOn: (note) => sampler.noteOn(note),
+        noteOff: (note) => sampler.noteOff(note),
+        allNotesOff: () => sampler.allNotesOff(),
+      };
+    }
+    return this.synthValue;
+  }
+
   private async applySound(
-    request: SoundRequest
+    request: SoundRequest,
+    sampled: readonly string[] = []
   ): Promise<Omit<SoundAgentResult, 'request' | 'performance'>> {
-    const changes: string[] = [];
+    const changes: string[] = [...sampled];
     const skipped: EffectType[] = [];
+
+    // A substituted instrument starts from its fallback patch, so
+    // "piano" with no sampler still lands somewhere piano-shaped.
+    if (this.choice.kind === 'generator' && this.choice.patch) {
+      request = { ...request, base: request.base ?? this.choice.patch };
+    }
 
     // A named base replaces the patch; anything else moves the one that
     // is already sounding. That is what makes "brighter" relative.
@@ -191,7 +399,35 @@ export class SoundAgent {
       changes.push(`patch: ${request.base}`);
     }
 
-    const next = applyTraits(start, request.traits);
+    // Traits first, then adjustments: an adjective sets the shape and a
+    // named parameter corrects it, which is the order they are said in
+    // ("warmer, but less decay") and the only order where the correction
+    // is not immediately overwritten.
+    const widened = applyAdjustments(
+      applyTraits(start, request.traits),
+      request.adjustments ?? []
+    );
+
+    // Unison is spent per note, so a wide patch and a chord compete for
+    // the same voice pool: the supersaw's seven saws leave room for one
+    // note, which turns a four-note chord into a one-note chord with no
+    // warning. Notes win -- a thinner chord is still the chord that was
+    // asked for, while the lushest possible single note is not.
+    const polyphony = this.polyphonyFor(request);
+    const next = this.fitUnison(widened, polyphony);
+    const askedFor = widened.generator.unison ?? 1;
+    const fitted = next.generator.unison ?? 1;
+    if (fitted !== askedFor) {
+      changes.push(
+        `unison ${askedFor} -> ${fitted}: ${polyphony} notes at once ` +
+          `will not fit the voice pool otherwise`
+      );
+    }
+
+    if (request.understood.ignored) {
+      changes.push(request.understood.ignored);
+    }
+
     const problems = validateSound(next);
     if (problems.length > 0) {
       // The trait table is tested against every base, so this means a
@@ -350,7 +586,23 @@ export class SoundAgent {
   ): SoundAgentResult['performance'] | undefined {
     const steps = this.stepsFor(request);
     if (steps.length === 0) {
-      return undefined;
+      // Nothing new to play. If something is still sounding, the change
+      // has already been heard on it -- parameters are live. Otherwise
+      // play the last thing again, so "brighter" is audible rather than
+      // merely reported.
+      if (this.playing || !this.lastPerformed) {
+        return undefined;
+      }
+      const { steps: last, tempo, voicing, loop } = this.lastPerformed;
+      this.playing = true;
+      this.schedule(last, tempo, voicing, loop);
+      return {
+        chords: last.map((step) => step.chord.symbol),
+        tempo,
+        voicing,
+        loop,
+        replayed: true,
+      };
     }
 
     const tempo = request.tempo ?? this.options.tempo ?? 100;
@@ -359,6 +611,7 @@ export class SoundAgent {
 
     this.stop();
     this.playing = true;
+    this.lastPerformed = { steps, tempo, voicing, loop };
     this.schedule(steps, tempo, voicing, loop);
 
     return {
@@ -367,6 +620,37 @@ export class SoundAgent {
       voicing,
       loop,
     };
+  }
+
+  /**
+   * The most notes that will sound at once for this request.
+   *
+   * Zero when nothing is going to be played, which leaves the patch's own
+   * unison alone: a lead played by hand is entitled to all seven saws.
+   */
+  private polyphonyFor(request: SoundRequest): number {
+    const steps = this.stepsFor(request);
+    if (steps.length === 0) {
+      return 0;
+    }
+    const voicing = request.voicing ?? 'close';
+    return steps.reduce(
+      (most, step) => Math.max(most, this.notesFor(step.chord, voicing).length),
+      0
+    );
+  }
+
+  /** The same patch, detuned only as wide as `polyphony` notes allow. */
+  private fitUnison(spec: SoundSpec, polyphony: number): SoundSpec {
+    const wanted = spec.generator.unison ?? 1;
+    if (polyphony < 2 || wanted <= 1) {
+      return spec;
+    }
+    const allowed = unisonForPolyphony(polyphony, wanted);
+    if (allowed === wanted) {
+      return spec;
+    }
+    return { ...spec, generator: { ...spec.generator, unison: allowed } };
   }
 
   private stepsFor(request: SoundRequest): ProgressionStep[] {
@@ -392,7 +676,8 @@ export class SoundAgent {
     tempo: number,
     voicing: Voicing,
     loop: boolean,
-    index = 0
+    index = 0,
+    previous?: readonly number[]
   ): void {
     if (!this.playing) {
       return;
@@ -400,7 +685,9 @@ export class SoundAgent {
     const step = steps[index];
     if (!step) {
       if (loop) {
-        this.schedule(steps, tempo, voicing, loop, 0);
+        // Carry the last chord forward so the loop point leads as
+        // smoothly as every other bar line.
+        this.schedule(steps, tempo, voicing, loop, 0, previous);
       } else {
         this.playing = false;
       }
@@ -409,18 +696,21 @@ export class SoundAgent {
 
     const beatMs = 60000 / tempo;
     const holdMs = step.beats * beatMs;
-    const notes = this.notesFor(step.chord, voicing);
+    const notes = this.notesFor(step.chord, voicing, previous);
+    const voice = this.voice;
     for (const note of notes) {
-      this.synthValue.noteOn(note);
+      voice.noteOn(note);
     }
+    this.options.onNotes?.(notes);
 
     this.timers.push(
       setTimeout(
         () => {
           for (const note of notes) {
-            this.synthValue.noteOff(note);
+            voice.noteOff(note);
           }
-          this.schedule(steps, tempo, voicing, loop, index + 1);
+          this.options.onNotes?.([]);
+          this.schedule(steps, tempo, voicing, loop, index + 1, notes);
           // A hair of gap rather than note-off and note-on in the same
           // tick: the release has to start before the next chord takes the
           // voices, or a held pad swallows the change.
@@ -430,11 +720,25 @@ export class SoundAgent {
     );
   }
 
-  private notesFor(chord: Chord, voicing: Voicing): number[] {
-    return chordNotes(chord, {
-      octave: this.options.octave ?? 4,
-      voicing,
-    });
+  /**
+   * The notes of one chord, placed near the chord before it.
+   *
+   * Without `previous` every chord is stacked from its own root in a
+   * fixed octave, so a progression leaps an octave between chords
+   * instead of moving by a semitone — right notes, wrong music.
+   */
+  private notesFor(
+    chord: Chord,
+    voicing: Voicing,
+    previous?: readonly number[]
+  ): number[] {
+    return voiceLead(
+      chordNotes(chord, {
+        octave: this.options.octave ?? 4,
+        voicing,
+      }),
+      previous
+    );
   }
 }
 

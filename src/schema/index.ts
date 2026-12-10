@@ -94,6 +94,8 @@ export {
   PROGRESSIONS,
   chordForNumeral,
   chordNotes,
+  voiceLead,
+  voiceMovement,
   getProgression,
   parseChord,
   parseKey,
@@ -124,6 +126,28 @@ export {
   type InputProfile,
   type InstrumentType,
 } from './inputs';
+
+export {
+  ADJUSTABLES,
+  adjustmentTrait,
+  applyAdjustments,
+  findAdjustable,
+  isReducingWord,
+  parseAdjustments,
+  type Adjustable,
+  type Adjustment,
+  type AdjustmentTarget,
+  type Direction,
+} from './adjustments';
+
+export {
+  SAMPLED_INSTRUMENTS,
+  chooseInstrument,
+  findInstrument,
+  getInstrument,
+  type InstrumentChoice,
+  type SampledInstrument,
+} from './instruments';
 
 export {
   detune,

@@ -36,11 +36,21 @@ so a knob can never disagree with the effect behind it.
   making, summing a chord into one composite wave and reading pitch as both
   density and speed. Optional: it lives behind its own entry point, so apps
   that do not want it never install Skia.
-- **Live input** — process the microphone in real time: pitch correction to
-  a key, a vocoder and talk box whose carrier you can play from a MIDI
-  keyboard, formant shaping and pitch shift. iOS only for now.
+- **Live input** — process the microphone or an attached interface in real
+  time: pick the Focusrite over the built-in mic, pick a channel on it, and
+  start from a chain built for what is plugged in. Pitch correction to a key,
+  a vocoder and talk box whose carrier you can play from a MIDI keyboard,
+  formant shaping and pitch shift. iOS only for now.
 - **MIDI controllers** — USB-C, Bluetooth and network, decoded in one place
   and routed to a synth in a single call. iOS only for now.
+- **Say what you want** — describe a sound and the synth becomes it
+  ("warm huge supersaw"), name a parameter and it moves ("less decay",
+  "faster tremolo"), or ask for music ("play a CM7", "jazz progression in F").
+  A vocabulary and a parser, not a model: it needs no API key and works
+  offline.
+- **A sampler** — play a recording across the keyboard, so a piano is a piano
+  rather than an oscillator pretending. One native node with its own voice
+  allocation, so a chord costs the same as a note. iOS only for now.
 - **A control kit** — rotary knobs, taper-aware sliders, XY pads, level
   meters, a waveform view with scrub-to-seek, a MIDI keyboard, A/B preset
   compare, and an effect rack that builds itself from the schema.
@@ -61,7 +71,7 @@ cd ios && USE_FRAMEWORKS=dynamic pod install
 AudioKit is distributed through Swift Package Manager only — it stopped
 publishing to CocoaPods after 5.1.0. The podspec declares it with React
 Native's `spm_dependency` helper, so `pod install` pulls it in for you, but
-Swift packages linked into *statically* linked pods fail at link time. Add
+Swift packages linked into _statically_ linked pods fail at link time. Add
 this to your Podfile:
 
 ```ruby
@@ -114,7 +124,7 @@ await AudioEngine.start();
 const source = await AudioEngine.loadFile(uri);
 
 const delay = await source.addEffect('delay');
-delay.set('time', 300);      // ms
+delay.set('time', 300); // ms
 delay.set('feedback', 0.45);
 delay.set('mix', 0.3);
 
@@ -175,7 +185,9 @@ import { Keyboard } from 'react-native-audio-effects/ui';
 <Keyboard
   startOctave={3}
   octaves={2}
-  onNoteOn={(midi) => osc.setOscillatorParam('frequency', midiToFrequency(midi))}
+  onNoteOn={(midi) =>
+    osc.setOscillatorParam('frequency', midiToFrequency(midi))
+  }
   onNoteOff={() => osc.stop()}
 />;
 
@@ -200,25 +212,25 @@ Swift or Kotlin.
 ```ts
 const synth = await PolySynth.create({
   waveform: 'sawtooth',
-  mode: 'poly',       // 'poly' | 'mono' | 'legato' | 'portamento'
+  mode: 'poly', // 'poly' | 'mono' | 'legato' | 'portamento'
   maxVoices: 8,
-  unison: 3,          // oscillators stacked per note
-  unisonSpread: 14,   // total detune across the stack, in cents
-  glideMs: 120,       // portamento glide time
+  unison: 3, // oscillators stacked per note
+  unisonSpread: 14, // total detune across the stack, in cents
+  glideMs: 120, // portamento glide time
 });
 
-synth.noteOn(60);     // C4
-synth.noteOn(64);     // stacks in poly; replaces the note in the mono modes
+synth.noteOn(60); // C4
+synth.noteOn(64); // stacks in poly; replaces the note in the mono modes
 synth.noteOff(60);
-synth.activeNotes;    // drive a Keyboard's highlight from this
+synth.activeNotes; // drive a Keyboard's highlight from this
 ```
 
-| Mode | Behaviour |
-| --- | --- |
-| `poly` | Notes stack into chords. Re-pressing a sounding note releases it, so a touchscreen can build and unbuild a chord by tapping. Steals the oldest voice when the pool runs out. |
-| `mono` | One note at a time; every note re-attacks the envelope. |
-| `legato` | One note at a time; pitch changes but the envelope keeps running, so a phrase played without gaps swells once. |
-| `portamento` | Legato, with the pitch gliding. Interpolated in log space, because a glide that is linear in hertz sounds like it rushes the top of the interval. |
+| Mode         | Behaviour                                                                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `poly`       | Notes stack into chords. Re-pressing a sounding note releases it, so a touchscreen can build and unbuild a chord by tapping. Steals the oldest voice when the pool runs out. |
+| `mono`       | One note at a time; every note re-attacks the envelope.                                                                                                                      |
+| `legato`     | One note at a time; pitch changes but the envelope keeps running, so a phrase played without gaps swells once.                                                               |
+| `portamento` | Legato, with the pitch gliding. Interpolated in log space, because a glide that is linear in hertz sounds like it rushes the top of the interval.                            |
 
 > **`poly` and `unison` are not working yet on iOS.** They allocate several
 > sources at once, and that runs into the same unresolved graph-mutation bug
@@ -229,7 +241,7 @@ synth.activeNotes;    // drive a Keyboard's highlight from this
 ### LFO
 
 Several effects have their own internal LFO, but each is wired to one fixed
-destination. `LFO` drives *any* parameter.
+destination. `LFO` drives _any_ parameter.
 
 ```ts
 const lfo = new LFO({ rate: 0.8, shape: 'sine', depth: 0.9 });
@@ -253,14 +265,14 @@ a note. Gate it per note rather than starting and stopping the source — the
 stream stays up between notes, so there is no click and no restart latency.
 
 ```ts
-osc.setEnvelopeParam('attack', 15);    // ms
-osc.setEnvelopeParam('decay', 180);    // ms
-osc.setEnvelopeParam('sustain', 0.6);  // level, 0..1
-osc.setEnvelopeParam('release', 500);  // ms
+osc.setEnvelopeParam('attack', 15); // ms
+osc.setEnvelopeParam('decay', 180); // ms
+osc.setEnvelopeParam('sustain', 0.6); // level, 0..1
+osc.setEnvelopeParam('release', 500); // ms
 
 await osc.play({ loop: true }); // start the stream once
-osc.gate(true);                 // note on
-osc.gate(false);                // note off, rings out over the release
+osc.gate(true); // note on
+osc.gate(false); // note off, rings out over the release
 ```
 
 Envelopes apply to generators, not to the effect chain: they are triggered by
@@ -279,6 +291,87 @@ Levels are coalesced natively and never emitted per audio buffer. The waveform
 is computed once at load and returned from `loadFile` as `source.info.peaks`,
 rather than streamed.
 
+### Sound design
+
+Describe the sound instead of hunting for the parameter.
+
+```ts
+import { PolySynth, SoundAgent } from 'react-native-audio-effects';
+
+const synth = await PolySynth.create({ waveform: 'sawtooth', maxVoices: 6 });
+const agent = new SoundAgent({ synth, octave: 4 });
+
+await agent.run('warm huge supersaw'); // builds the patch
+await agent.run('play a CM7 chord'); // plays it through that patch
+await agent.run('less decay, more reverb'); // moves two parameters
+await agent.reset(); // back to the starting sound
+```
+
+Three kinds of word, and they compose in one sentence:
+
+| Kind          | Example                        | What it does                            |
+| ------------- | ------------------------------ | --------------------------------------- |
+| **Trait**     | `warmer`, `airy`, `soothing`   | moves several parameters at once        |
+| **Parameter** | `less decay`, `faster tremolo` | moves exactly the one you named         |
+| **Music**     | `play a ii-V-I in F`           | plays it, voice-led, through that patch |
+
+Instructions are **relative**, so "brighter" means brighter than it is now and
+is worth saying twice. A word that names no notes replays the last chord, so
+you hear what changed. `reset` — or `agent.reset()` — throws the patch away.
+
+Every run reports what it understood and what it moved, which is what the
+example app's panel shows:
+
+```ts
+const result = await agent.run('jazzy piano');
+result.changes; // ['patch: epiano', 'unison 7 -> 2: 4 notes at once …']
+result.performance; // { chords: ['Gm7', 'C7', 'Fmaj7'], tempo: 120, … }
+```
+
+`soundVocabulary()` lists every word it knows, for a help panel.
+
+### Choosing the input
+
+```ts
+import {
+  listAudioInputs,
+  selectAudioInput,
+  selectInputChannel,
+  roundTripLatencyMs,
+  latencyVerdict,
+} from 'react-native-audio-effects';
+
+const inputs = await listAudioInputs();
+// [{ id, name: 'Scarlett 2i2', kind: 'audioInterface', channelCount: 2, … }]
+
+await selectAudioInput(inputs[0].id);
+await selectInputChannel(1); // the guitar is in input 1
+
+latencyVerdict(roundTripLatencyMs()); // 'tight' | 'playable' | 'noticeable' | …
+```
+
+`LiveInput.open({ instrument })` does the whole sequence — configure, select,
+start, and build a chain for what is plugged in — for `voice`,
+`electricGuitar`, `acousticGuitar`, `bass`, `keys`, `drums` or `line`.
+Monitoring stays **off** until you ask for it, and refuses when the route
+would feed a speaker back into a microphone.
+
+### Sampler
+
+```ts
+import { Sampler } from 'react-native-audio-effects';
+
+const sampler = await Sampler.create({ uri: fileUri, rootNote: 60 });
+sampler.noteOn(64, { velocity: 100 });
+sampler.noteOff(64);
+
+await sampler.loadSample(otherUri, { rootNote: 48 }); // keeps the chain
+```
+
+`rootNote` is the note the recording was played at — everything else is that
+sample resampled, so getting it wrong transposes the whole instrument. The
+sampler takes effects, volume and pan like any other source.
+
 ## What runs where
 
 The two DSP backends are not feature-identical, and the library does not
@@ -287,25 +380,29 @@ pretend otherwise. Anything one platform cannot do is reported through
 an unavailable effect **rejects** rather than returning a handle that silently
 does nothing.
 
-| Effect | iOS (AudioKit) | Android (Klarinet) |
-| --- | --- | --- |
-| gain, pan | ✅ | ✅ |
-| delay | ✅ (plus a `tone` damping filter) | ✅ |
-| reverb | ✅ Costello FDN | ✅ Freeverb (plus `width`) |
-| chorus, flanger | ✅ | ✅ |
-| phaser | ✅ | ✅ (plus `stages`) |
-| tremolo | ✅ | ✅ |
-| compressor, limiter | ✅ | ✅ |
-| noise gate | ✅ | ✅ (plus `hold`) |
-| 4-band parametric EQ | ✅ | ✅ |
-| low / high / band-pass | ✅ | ✅ |
-| **distortion, bit crusher** | ✅ | ❌ no Klarinet equivalent |
+| Effect                      | iOS (AudioKit)                    | Android (Klarinet)         |
+| --------------------------- | --------------------------------- | -------------------------- |
+| gain, pan                   | ✅                                | ✅                         |
+| delay                       | ✅ (plus a `tone` damping filter) | ✅                         |
+| reverb                      | ✅ Costello FDN                   | ✅ Freeverb (plus `width`) |
+| chorus, flanger             | ✅                                | ✅                         |
+| phaser                      | ✅                                | ✅ (plus `stages`)         |
+| tremolo                     | ✅                                | ✅                         |
+| compressor, limiter         | ✅                                | ✅                         |
+| noise gate                  | ✅                                | ✅ (plus `hold`)           |
+| 4-band parametric EQ        | ✅                                | ✅                         |
+| low / high / band-pass      | ✅                                | ✅                         |
+| **distortion, bit crusher** | ✅                                | ❌ no Klarinet equivalent  |
+| **sampler**                 | ✅ DunneAudioKit                  | ❌ no Klarinet equivalent  |
 
 ```ts
-import { isEffectAvailable, isParamAvailable } from 'react-native-audio-effects';
+import {
+  isEffectAvailable,
+  isParamAvailable,
+} from 'react-native-audio-effects';
 
-isEffectAvailable('bitCrusher');        // false on Android
-isParamAvailable('reverb', 'width');    // false on iOS
+isEffectAvailable('bitCrusher'); // false on Android
+isParamAvailable('reverb', 'width'); // false on iOS
 ```
 
 Where both platforms implement a parameter but disagree on its range, the
@@ -323,51 +420,51 @@ perceptually equivalent but not sample-identical at high fundamentals.
 
 A singleton — there is one audio device, so it is not instantiated.
 
-| Member | Description |
-| --- | --- |
-| `configure(options?)` | Prepare the engine and audio session. `{ sampleRate?, bufferFrames?, category? }`. Safe to call again. |
-| `start()` | Start the output stream. |
-| `stop()` | Stop output; sources and effects stay allocated. |
-| `teardown()` | Release everything. Must be reconfigured before reuse. |
-| `loadFile(uri)` | Decode a file into a `Source`. Accepts `file://`, `content://`, an absolute path, or a bundled asset path. |
-| `createOscillator(waveform, config?)` | Create a generator `Source`. `{ frequency?, amplitude?, antialias? }`. |
-| `setMetering(enabled, intervalMs?)` | Turn level and progress events on or off. Defaults to 33 ms. |
-| `onLevels(listener)` | Subscribe to `{ sourceId, peakLeft, peakRight, rmsLeft, rmsRight }`. Returns an unsubscribe. |
-| `onProgress(listener)` | Subscribe to `{ sourceId, positionSec, durationSec, isPlaying }`. |
-| `onError(listener)` | Audio-thread errors, outside any pending promise. |
-| `capabilities` | What this platform's backend implements. |
-| `isStarted` | Whether the output stream is running. |
+| Member                                | Description                                                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `configure(options?)`                 | Prepare the engine and audio session. `{ sampleRate?, bufferFrames?, category? }`. Safe to call again.     |
+| `start()`                             | Start the output stream.                                                                                   |
+| `stop()`                              | Stop output; sources and effects stay allocated.                                                           |
+| `teardown()`                          | Release everything. Must be reconfigured before reuse.                                                     |
+| `loadFile(uri)`                       | Decode a file into a `Source`. Accepts `file://`, `content://`, an absolute path, or a bundled asset path. |
+| `createOscillator(waveform, config?)` | Create a generator `Source`. `{ frequency?, amplitude?, antialias? }`.                                     |
+| `setMetering(enabled, intervalMs?)`   | Turn level and progress events on or off. Defaults to 33 ms.                                               |
+| `onLevels(listener)`                  | Subscribe to `{ sourceId, peakLeft, peakRight, rmsLeft, rmsRight }`. Returns an unsubscribe.               |
+| `onProgress(listener)`                | Subscribe to `{ sourceId, positionSec, durationSec, isPlaying }`.                                          |
+| `onError(listener)`                   | Audio-thread errors, outside any pending promise.                                                          |
+| `capabilities`                        | What this platform's backend implements.                                                                   |
+| `isStarted`                           | Whether the output stream is running.                                                                      |
 
 ### `Source`
 
-| Member | Description |
-| --- | --- |
-| `id`, `kind`, `waveform` | Native handle, `'file'` or `'generator'`, and the waveform for generators. |
-| `info` | `{ durationSec, sampleRate, channelCount, peaks }`. `peaks` is interleaved min/max pairs for drawing. |
-| `play({ loop? })` / `pause()` / `stop()` | Transport. |
-| `seek(positionSec)` | File sources only. |
-| `setVolume(amplitude)` | Linear 0..1. Synchronous. |
-| `setOscillatorParam(key, value)` | `'frequency'` (Hz) or `'amplitude'` (0..1). Generators only. |
-| `setEnvelopeParam(key, value)` | `'attack'`, `'decay'`, `'release'` in ms; `'sustain'` as 0..1. Generators only. |
-| `gate(on)` | Note on / note off. A second note-on retriggers the attack. |
-| `addEffect(type)` | Append to the chain. Rejects with `EffectUnavailableError` if unsupported. |
-| `removeEffect(effect)` / `clearEffects()` | Remove one or all. |
-| `reorder(effects)` | Reorder the chain; order changes the sound. |
-| `effects` | The chain in signal order. |
-| `release()` | Free the source and its chain. |
+| Member                                    | Description                                                                                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `id`, `kind`, `waveform`                  | Native handle, `'file'` or `'generator'`, and the waveform for generators.                            |
+| `info`                                    | `{ durationSec, sampleRate, channelCount, peaks }`. `peaks` is interleaved min/max pairs for drawing. |
+| `play({ loop? })` / `pause()` / `stop()`  | Transport.                                                                                            |
+| `seek(positionSec)`                       | File sources only.                                                                                    |
+| `setVolume(amplitude)`                    | Linear 0..1. Synchronous.                                                                             |
+| `setOscillatorParam(key, value)`          | `'frequency'` (Hz) or `'amplitude'` (0..1). Generators only.                                          |
+| `setEnvelopeParam(key, value)`            | `'attack'`, `'decay'`, `'release'` in ms; `'sustain'` as 0..1. Generators only.                       |
+| `gate(on)`                                | Note on / note off. A second note-on retriggers the attack.                                           |
+| `addEffect(type)`                         | Append to the chain. Rejects with `EffectUnavailableError` if unsupported.                            |
+| `removeEffect(effect)` / `clearEffects()` | Remove one or all.                                                                                    |
+| `reorder(effects)`                        | Reorder the chain; order changes the sound.                                                           |
+| `effects`                                 | The chain in signal order.                                                                            |
+| `release()`                               | Free the source and its chain.                                                                        |
 
 ### `Effect`
 
-| Member | Description |
-| --- | --- |
-| `id`, `type`, `descriptor` | Handle, schema type, and the full `EffectDescriptor`. |
-| `params` | The parameters this effect exposes, in display order. |
-| `set(key, value)` | Write one parameter. Clamped and snapped to the schema. Synchronous. |
-| `setMany(values)` | Write several atomically, within one audio cycle. |
-| `get(key)` | Last value written, or the schema default. |
-| `getValues()` | Every value, suitable for storing as a preset. |
-| `reset()` | Restore schema defaults. |
-| `enabled` | Bypass without removing from the chain. |
+| Member                     | Description                                                          |
+| -------------------------- | -------------------------------------------------------------------- |
+| `id`, `type`, `descriptor` | Handle, schema type, and the full `EffectDescriptor`.                |
+| `params`                   | The parameters this effect exposes, in display order.                |
+| `set(key, value)`          | Write one parameter. Clamped and snapped to the schema. Synchronous. |
+| `setMany(values)`          | Write several atomically, within one audio cycle.                    |
+| `get(key)`                 | Last value written, or the schema default.                           |
+| `getValues()`              | Every value, suitable for storing as a preset.                       |
+| `reset()`                  | Restore schema defaults.                                             |
+| `enabled`                  | Bypass without removing from the chain.                              |
 
 ### Capabilities
 
@@ -405,19 +502,19 @@ Pitch: `midiToFrequency`, `frequencyToMidi`, `noteName`, `isBlackKey`,
 
 ### Components — `react-native-audio-effects/ui`
 
-| Component | Description |
-| --- | --- |
-| `<EffectRack>` | A whole chain, one panel per effect, generated from the schema. |
-| `<EffectPanel>` | One effect's controls. `layout` is `'knobs'` or `'sliders'`. |
-| `<Knob>` | Rotary control. Vertical drag, fine mode on horizontal travel, double-tap to reset. |
-| `<EffectSlider>` | Taper-aware horizontal slider. |
-| `<XYPad>` | Two parameters at once, written as one atomic batch. |
-| `<LevelMeter>` | Peak and RMS on a decibel scale, with peak hold. |
-| `<WaveformView>` | Waveform, playhead and scrub-to-seek. |
-| `<Keyboard>` | MIDI keyboard. `fullRange` gives all 88 keys with horizontal scrolling. Latches by default; pass `onNoteOff` to hold. |
-| `<PresetBar>` | Preset chips with A/B compare. |
-| `ThemeProvider`, `darkTheme`, `lightTheme`, `useAudioTheme` | Theming. |
-| `neuroRaised`, `neuroInner`, `neuroInset`, `labelStyle`, `readoutStyle` | Style helpers for building matching controls. |
+| Component                                                               | Description                                                                                                           |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `<EffectRack>`                                                          | A whole chain, one panel per effect, generated from the schema.                                                       |
+| `<EffectPanel>`                                                         | One effect's controls. `layout` is `'knobs'` or `'sliders'`.                                                          |
+| `<Knob>`                                                                | Rotary control. Vertical drag, fine mode on horizontal travel, double-tap to reset.                                   |
+| `<EffectSlider>`                                                        | Taper-aware horizontal slider.                                                                                        |
+| `<XYPad>`                                                               | Two parameters at once, written as one atomic batch.                                                                  |
+| `<LevelMeter>`                                                          | Peak and RMS on a decibel scale, with peak hold.                                                                      |
+| `<WaveformView>`                                                        | Waveform, playhead and scrub-to-seek.                                                                                 |
+| `<Keyboard>`                                                            | MIDI keyboard. `fullRange` gives all 88 keys with horizontal scrolling. Latches by default; pass `onNoteOff` to hold. |
+| `<PresetBar>`                                                           | Preset chips with A/B compare.                                                                                        |
+| `ThemeProvider`, `darkTheme`, `lightTheme`, `useAudioTheme`             | Theming.                                                                                                              |
+| `neuroRaised`, `neuroInner`, `neuroInset`, `labelStyle`, `readoutStyle` | Style helpers for building matching controls.                                                                         |
 
 ## Theming
 
@@ -479,24 +576,24 @@ Native 0.82, and v1 could not be installed into a working app regardless —
 its podspec depended on CocoaPods packages that do not exist, and it had no
 Android implementation at all.
 
-| v1 | v2 |
-| --- | --- |
-| `playSound(loop, file, db)` | `const s = await AudioEngine.loadFile(uri); await s.play({ loop })` |
-| `stopSound()` | `source.stop()` |
-| `playWhiteNoise(db)` | `AudioEngine.createOscillator('whiteNoise', { amplitude })` |
-| `addDelayToSound(mix, time, fb, lp)` | `const d = await source.addEffect('delay'); d.setMany({ … })` |
+| v1                                   | v2                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------- |
+| `playSound(loop, file, db)`          | `const s = await AudioEngine.loadFile(uri); await s.play({ loop })` |
+| `stopSound()`                        | `source.stop()`                                                     |
+| `playWhiteNoise(db)`                 | `AudioEngine.createOscillator('whiteNoise', { amplitude })`         |
+| `addDelayToSound(mix, time, fb, lp)` | `const d = await source.addEffect('delay'); d.setMany({ … })`       |
 
 Delay time is now **milliseconds** (it was seconds), and mix/feedback are
 0..1. Call `AudioEngine.configure()` and `start()` once before anything else.
 
 ## Roadmap
 
-- Polyphony — the generator is currently one voice, so a new note retunes the
-  oscillator rather than layering
+- Live input, MIDI and the sampler on Android — Klarinet has no sampler, so
+  that one needs voice allocation and resampling written against Oboe
 - Distortion and bit crusher on Android
 - Shelving EQ band types (needs both backends to support them)
-- Offline render to file
-- Microphone input as a source
+- Offline render to file — also the way to measure a patch rather than
+  describe it, and close the loop on sound design
 
 ## License
 
@@ -510,7 +607,9 @@ Ask for a sound in plain English and get one back, loaded into the engine:
 import { SampleAgent } from 'react-native-audio-effects';
 
 const agent = new SampleAgent();
-const { source, attribution } = await agent.fetch('a gritty 90bpm lofi drum loop');
+const { source, attribution } = await agent.fetch(
+  'a gritty 90bpm lofi drum loop'
+);
 await source.play({ loop: true });
 ```
 

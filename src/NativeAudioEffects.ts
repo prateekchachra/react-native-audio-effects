@@ -72,6 +72,31 @@ export type OscillatorOptions = {
   antialias?: boolean;
 };
 
+/** Sampler configuration. */
+export type SamplerOptions = {
+  /**
+   * The MIDI note the sample was recorded at. Default 60 (middle C).
+   *
+   * Everything else is this sample resampled: a note an octave up plays
+   * it at twice the rate. Get this wrong and the whole instrument is
+   * transposed, which sounds like a tuning problem rather than a bug.
+   */
+  rootNote?: number;
+  /** Lowest MIDI note to map. Default 0. */
+  lowNote?: number;
+  /** Highest MIDI note to map. Default 127. */
+  highNote?: number;
+};
+
+/** What a loaded sample turned out to be. */
+export type SamplerSample = {
+  durationSec: number;
+  sampleRate: number;
+  channels: number;
+  /** The root note actually used, after defaulting. */
+  rootNote: number;
+};
+
 /** One entry in a {@link Spec.setParameters} batch. */
 export type ParameterChange = {
   effectId: number;
@@ -278,6 +303,44 @@ export interface Spec extends TurboModule {
    * notes — restarting it per key press would click and add latency.
    */
   gateSource(sourceId: number, on: boolean): void;
+
+  // -------------------------------------------------------------- sampler
+
+  /**
+   * Create a polyphonic sampler source.
+   *
+   * It arrives silent: a sampler with no sample has nothing to play, so
+   * follow with {@link Spec.loadSamplerSample}. Separating the two is what
+   * lets an app swap instruments without losing the effect chain, which is
+   * the whole point of having a sampler to try samples in.
+   *
+   * Unlike an oscillator, one sampler source is polyphonic by itself —
+   * voices are its own, not one native source per note — so a chord costs
+   * one node rather than one per note. Rejects with `EFFECT_UNAVAILABLE`
+   * on platforms with no sampler.
+   */
+  createSampler(options: SamplerOptions): Promise<number>;
+
+  /**
+   * Load (or replace) the sample a sampler plays across the keyboard.
+   *
+   * Accepts the same URIs as {@link Spec.loadFile}. Replacing a sample
+   * leaves the source id, its chain and its envelope untouched.
+   */
+  loadSamplerSample(
+    sourceId: number,
+    uri: string,
+    options: SamplerOptions
+  ): Promise<SamplerSample>;
+
+  /** Start a note. `velocity` is 0..127. Synchronous: this is a key press. */
+  samplerNoteOn(sourceId: number, note: number, velocity: number): void;
+
+  /** Release a note. Synchronous. */
+  samplerNoteOff(sourceId: number, note: number): void;
+
+  /** Release every sounding note at once. */
+  samplerAllNotesOff(sourceId: number): void;
 
   // --------------------------------------------------------------- effects
 

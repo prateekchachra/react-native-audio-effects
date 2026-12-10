@@ -30,6 +30,9 @@ export {
 export type { LFOOptions, LFOShape, LFOTarget } from './LFO';
 export { PolySynth, VoiceStackEffect } from './PolySynth';
 export type { PlayMode, PolySynthOptions } from './PolySynth';
+export { Sampler } from './Sampler';
+export type { SamplerCreateOptions } from './Sampler';
+export { unisonForPolyphony, MAX_VOICE_SOURCES } from './voicePool';
 export {
   applyChain,
   captureChain,

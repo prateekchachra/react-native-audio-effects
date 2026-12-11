@@ -265,7 +265,7 @@ export class SoundAgent {
     const chain = [...this.synthValue.effects].reverse();
     for (const effect of chain) {
       await this.synthValue.removeEffect(effect);
-      changes.push(`removed ${effect.type}`);
+      changes.push(`removed: ${effect.type}`);
     }
 
     const generator = STARTING_SPEC.generator;
@@ -274,11 +274,11 @@ export class SoundAgent {
         waveform: generator.waveform,
         unison: generator.unison ?? 1,
       });
-      changes.push(`rebuilt: ${generator.waveform ?? 'same wave'}, unison 1`);
+      changes.push(`rebuilt: ${generator.waveform ?? 'same wave'} ×1`);
     }
 
     this.specValue = { ...STARTING_SPEC };
-    changes.push('back to the starting sound');
+    changes.push('reset: starting sound');
 
     return {
       request: { traits: [], understood: {} },
@@ -337,8 +337,7 @@ export class SoundAgent {
         patch: instrument.fallbackPatch,
       };
       return [
-        `no way to fetch a ${instrument.name} sample, so ` +
-          `${instrument.fallbackPatch} stands in for it`,
+        `${instrument.name}: no fetcher, using ${instrument.fallbackPatch}`,
       ];
     }
 
@@ -350,14 +349,13 @@ export class SoundAgent {
         patch: instrument.fallbackPatch,
       };
       return [
-        `found no ${instrument.name} sample, so ` +
-          `${instrument.fallbackPatch} stands in for it`,
+        `${instrument.name}: none found, using ${instrument.fallbackPatch}`,
       ];
     }
 
     await sampler.loadSample(uri, { rootNote: instrument.rootNote });
     this.loadedInstrument = instrument;
-    return [`sampled ${instrument.name}`];
+    return [`sampled: ${instrument.name}`];
   }
 
   /** Whatever is sounding: the sampler when one is chosen, else the synth. */
@@ -418,10 +416,7 @@ export class SoundAgent {
     const askedFor = widened.generator.unison ?? 1;
     const fitted = next.generator.unison ?? 1;
     if (fitted !== askedFor) {
-      changes.push(
-        `unison ${askedFor} -> ${fitted}: ${polyphony} notes at once ` +
-          `will not fit the voice pool otherwise`
-      );
+      changes.push(`unison: ${askedFor} → ${fitted} (${polyphony} notes)`);
     }
 
     if (request.understood.ignored) {
@@ -444,8 +439,7 @@ export class SoundAgent {
         );
         this.synthValue = await this.options.rebuild(needsRebuild);
         changes.push(
-          `rebuilt: ${needsRebuild.waveform ?? 'same wave'}, unison ` +
-            `${needsRebuild.unison}`
+          `rebuilt: ${needsRebuild.waveform ?? 'same wave'} ×${needsRebuild.unison}`
         );
         // A new synth has no chain, so anything the old one carried has
         // to be rebuilt before the parameter pass below.
@@ -458,15 +452,16 @@ export class SoundAgent {
           }
         }
       } else {
-        changes.push(
-          'left the oscillators alone: changing the waveform or unison ' +
-            'count needs a new synth'
-        );
+        changes.push('oscillators: unchanged, no rebuild hook');
       }
     }
 
-    changes.push(...this.writeGenerator(next));
-    changes.push(...(await this.writeChain(next, skipped)));
+    // A whole patch moves every parameter it owns, and naming each one
+    // buries the single line that matters. Detail is for the times
+    // something was nudged, not replaced.
+    const detailed = !request.base;
+    changes.push(...this.writeGenerator(next, detailed));
+    changes.push(...(await this.writeChain(next, skipped, detailed)));
 
     this.specValue = next;
     return {
@@ -502,7 +497,7 @@ export class SoundAgent {
     };
   }
 
-  private writeGenerator(next: SoundSpec): string[] {
+  private writeGenerator(next: SoundSpec, report = true): string[] {
     const changes: string[] = [];
     const synth = this.synthValue;
     const generator = next.generator;
@@ -512,14 +507,18 @@ export class SoundAgent {
       generator.unisonSpread !== this.specValue.generator.unisonSpread
     ) {
       synth.setUnisonSpread(generator.unisonSpread);
-      changes.push(`detune: ${generator.unisonSpread.toFixed(0)}¢`);
+      if (report) {
+        changes.push(`detune: ${generator.unisonSpread.toFixed(0)}¢`);
+      }
     }
     if (
       generator.unisonPan !== undefined &&
       generator.unisonPan !== this.specValue.generator.unisonPan
     ) {
       synth.setUnisonPan(generator.unisonPan);
-      changes.push(`width: ${generator.unisonPan.toFixed(2)}`);
+      if (report) {
+        changes.push(`width: ${generator.unisonPan.toFixed(2)}`);
+      }
     }
     if (
       generator.amplitude !== undefined &&
@@ -536,16 +535,19 @@ export class SoundAgent {
         continue;
       }
       synth.setEnvelopeParam(key, value);
-      changes.push(
-        `${key}: ${key === 'sustain' ? value.toFixed(2) : `${value.toFixed(0)} ms`}`
-      );
+      if (report) {
+        changes.push(
+          `${key}: ${key === 'sustain' ? value.toFixed(2) : `${value.toFixed(0)} ms`}`
+        );
+      }
     }
     return changes;
   }
 
   private async writeChain(
     next: SoundSpec,
-    skipped: EffectType[]
+    skipped: EffectType[],
+    report = true
   ): Promise<string[]> {
     const changes: string[] = [];
 
@@ -559,7 +561,7 @@ export class SoundAgent {
       );
       if (!effect) {
         effect = await this.synthValue.addEffect(step.type);
-        changes.push(`added ${step.type}`);
+        changes.push(`added: ${step.type}`);
       }
 
       // One batch per effect: on Android the whole group lands within a
@@ -572,8 +574,11 @@ export class SoundAgent {
         continue;
       }
       effect.setMany(step.params);
+      if (!report) {
+        continue;
+      }
       for (const [key, value] of moved) {
-        changes.push(`${step.type}.${key}: ${format(value)}`);
+        changes.push(`${key}: ${format(value)}`);
       }
     }
     return changes;

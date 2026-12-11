@@ -188,7 +188,7 @@ describe('reset', () => {
     const { agent } = makeAgent();
     await agent.run('warm huge supersaw');
     const result = await agent.reset();
-    expect(result.changes).toContain('back to the starting sound');
+    expect(result.changes).toContain('reset: starting sound');
   });
 });
 

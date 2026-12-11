@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -40,15 +41,10 @@ import { EffectRack, Keyboard, darkTheme } from 'react-native-audio-effects/ui';
 /** Phrasings worth trying first, and a hint of the range. */
 const EXAMPLES = [
   'warm huge supersaw',
-  'jazzy piano',
   'less decay',
-  'more reverb, shorter release',
-  'play a CM7 on an electric piano',
-  'play a A#7 chord',
-  'jazz progression in F on a supersaw',
   'brighter',
-  'gritty aggressive bass, blues in E at 95bpm',
-  'loop a lush pad, spacey',
+  'play a CM7 chord',
+  'jazz progression in F',
 ];
 
 /**
@@ -79,6 +75,80 @@ async function findSample(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * One line for everything a run did.
+ *
+ * Listing every change turned a patch load into a column of a dozen
+ * chips taller than the controls underneath it. What someone wants at a
+ * glance is what kind of thing happened, so structural changes are named
+ * and the rest is counted.
+ *
+ * One or two changes are already a summary, so they pass through as they
+ * are — "less decay" should say `decay: 800 ms`, not "1 param".
+ */
+const STRUCTURAL = /^(patch|rebuilt|unison|sampled|reset|oscillators):/;
+const EFFECTS = /^(added|removed):/;
+
+function summarise(changes: readonly string[]): string {
+  if (changes.length <= 2) {
+    return changes.join(' · ');
+  }
+  const parts: string[] = [];
+  let effects = 0;
+  let params = 0;
+
+  for (const change of changes) {
+    if (STRUCTURAL.test(change)) {
+      parts.push(change.slice(change.indexOf(':') + 1).trim());
+    } else if (EFFECTS.test(change)) {
+      effects += 1;
+    } else {
+      params += 1;
+    }
+  }
+  if (effects > 0) {
+    parts.push(`${effects} fx`);
+  }
+  if (params > 0) {
+    parts.push(`${params} params`);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * A placeholder in the shape of the answer.
+ *
+ * The agent is usually instant, but a request naming a real instrument
+ * goes out to a sample library first, and that is a network away. A
+ * spinner there says "something is happening"; blocks where the chips
+ * will be say *what* is about to appear, and stop the layout jumping
+ * when it does.
+ */
+function SkeletonChip({ width }: { width: number }) {
+  const pulse = useRef(new Animated.Value(0.35)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.75,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.35,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return <Animated.View style={[styles.skeleton, { width, opacity: pulse }]} />;
 }
 
 export function SoundDesignScreen() {
@@ -314,53 +384,80 @@ export function SoundDesignScreen() {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      {result ? (
-        <>
-          <Text style={styles.subheading}>Understood</Text>
-          <View style={styles.chips}>
-            {Object.entries(result.request.understood).map(([key, value]) => (
-              <View key={key} style={styles.readChip}>
-                <Text style={styles.readKey}>{key}</Text>
-                <Text style={styles.chipLabel}>{value}</Text>
-              </View>
-            ))}
-            {Object.keys(result.request.understood).length === 0 ? (
-              <Text style={styles.hint}>
-                Nothing recognised. Try one of the examples, or a word from the
-                vocabulary below.
-              </Text>
-            ) : null}
+      {busy ? (
+        <View style={styles.columns}>
+          <View style={styles.column}>
+            <Text style={styles.subheading}>Understood</Text>
+            <View style={styles.chips}>
+              <SkeletonChip width={104} />
+              <SkeletonChip width={72} />
+            </View>
           </View>
+          <View style={styles.column}>
+            <Text style={styles.subheading}>Changed</Text>
+            <View style={styles.chips}>
+              <SkeletonChip width={150} />
+            </View>
+          </View>
+        </View>
+      ) : result ? (
+        <>
+          <View style={styles.columns}>
+            <View style={styles.column}>
+              <Text style={styles.subheading}>Understood</Text>
+              <View style={styles.chips}>
+                {Object.entries(result.request.understood).map(
+                  ([key, value]) => (
+                    <View key={key} style={styles.readChip}>
+                      <Text style={styles.readKey}>{key}</Text>
+                      <Text style={styles.chipLabel}>{value}</Text>
+                    </View>
+                  )
+                )}
+                {Object.keys(result.request.understood).length === 0 ? (
+                  <Text style={styles.hint}>
+                    Nothing recognised. Try an example, or a word from the
+                    vocabulary below.
+                  </Text>
+                ) : null}
+              </View>
 
-          {result.performance ? (
-            <Text style={styles.playing}>
-              {result.performance.chords.join(' → ')} ·{' '}
-              {result.performance.tempo} bpm · {result.performance.voicing}
-              {result.performance.loop ? ' · looping' : ''}
-            </Text>
-          ) : null}
+              {result.performance ? (
+                <Text style={styles.playing}>
+                  {result.performance.chords.join(' → ')} ·{' '}
+                  {result.performance.tempo} bpm · {result.performance.voicing}
+                  {result.performance.loop ? ' · looping' : ''}
+                </Text>
+              ) : null}
+            </View>
 
-          <Text style={styles.subheading}>Changed</Text>
-          {result.changes.length === 0 ? (
-            <Text style={styles.hint}>Nothing moved.</Text>
-          ) : (
-            result.changes.map((change, index) => (
-              <Text key={`${change}-${index}`} style={styles.change}>
-                {change}
-              </Text>
-            ))
-          )}
+            <View style={styles.column}>
+              <Text style={styles.subheading}>Changed</Text>
+              <View style={styles.chips}>
+                {result.changes.length === 0 ? (
+                  <Text style={styles.hint}>Nothing moved.</Text>
+                ) : (
+                  <View style={styles.readChip}>
+                    <Text style={styles.chipLabel}>
+                      {summarise(result.changes)}
+                    </Text>
+                  </View>
+                )}
+              </View>
 
-          {result.skipped.length > 0 ? (
-            <Text style={styles.hint}>
-              Not on this platform, so left out: {result.skipped.join(', ')}.
-            </Text>
-          ) : null}
-          {result.needsRebuild ? (
-            <Text style={styles.hint}>
-              Oscillator change refused — no rebuild hook.
-            </Text>
-          ) : null}
+              {result.skipped.length > 0 ? (
+                <Text style={styles.hint}>
+                  Not on this platform, so left out: {result.skipped.join(', ')}
+                  .
+                </Text>
+              ) : null}
+              {result.needsRebuild ? (
+                <Text style={styles.hint}>
+                  Oscillator change refused — no rebuild hook.
+                </Text>
+              ) : null}
+            </View>
+          </View>
         </>
       ) : null}
 
@@ -466,6 +563,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  /**
+   * What was read and what it did, side by side.
+   *
+   * `alignItems: 'flex-start'` so the shorter column does not stretch to
+   * the taller one's height; the change list is often several lines
+   * while the chips are one.
+   */
+  columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
+  column: { flex: 1 },
+  /** Sized to a `readChip`, so nothing shifts when the real one lands. */
+  skeleton: {
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: darkTheme.control,
+  },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -491,12 +603,6 @@ const styles = StyleSheet.create({
     color: darkTheme.text,
     fontFamily: darkTheme.fontFamily,
     fontSize: 13,
-  },
-  change: {
-    color: darkTheme.text,
-    fontFamily: darkTheme.fontFamily,
-    fontSize: 12,
-    lineHeight: 18,
   },
   playing: {
     color: darkTheme.accent,

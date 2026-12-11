@@ -215,7 +215,7 @@ export function parseSoundRequest(prompt: string): SoundRequest {
   }
   if (ignored.length > 0) {
     understood.ignored = ignored
-      .map((name) => `less ${name}: no opposite of ${name} to apply`)
+      .map((name) => `less ${name}: no opposite`)
       .join('; ');
   }
 

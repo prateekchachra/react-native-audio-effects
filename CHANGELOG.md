@@ -5,6 +5,38 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] — 2026-12-11
+
+A readability release. No API changed; what changed is how much the
+agent says about itself.
+
+### Changed
+
+- **`SoundAgentResult.changes` reports values, not sentences.** The
+  entries were written as explanations — "unison 7 -> 4: 2 notes at once
+  will not fit the voice pool otherwise" — which read well in a log and
+  turned a panel into a wall of prose. They are now `key: value`
+  ("unison: 7 → 4 (2 notes)"), which is what a display can lay out.
+- **Loading a base patch no longer lists every parameter it set.** A
+  patch moves everything it owns, so naming each one buried the single
+  line that mattered. A patch load reports the patch, any rebuild and
+  the effects added; a nudge still reports the value it moved.
+- **Effect parameters drop the effect prefix** — `cutoff: 5.8k` rather
+  than `lowPassFilter.cutoff: 5.8k`. The label was longer than the value
+  and the chain beside it already names the effect.
+
+### Example app
+
+- Understood and Changed sit side by side instead of stacked.
+- Fewer, shorter example prompts: two rows that use the full width.
+- Changed collapses to one summary chip — structural changes named, the
+  rest counted ("supersaw · sawtooth ×7 · 3 fx"). One or two changes
+  still show verbatim, because those are already a summary.
+- A skeleton placeholder while the agent works, in the shape of the
+  chips that are coming, so the layout does not jump when they land.
+  It earns its keep on a request that names a real instrument, which
+  goes out to a sample library before it can answer.
+
 ## [2.2.0] — 2026-12-10
 
 No API was removed or changed in this release: every export and signature
@@ -79,4 +111,5 @@ These change what you hear. None of them change an API.
 - **`Source.kind`** gained `'sampler'`. Reading it is unaffected; an
   exhaustive `switch` over the old three values will need a fourth arm.
 
+[2.2.1]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.1
 [2.2.0]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.0

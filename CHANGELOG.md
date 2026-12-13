@@ -5,6 +5,22 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.2.2] — 2026-12-13
+
+### Fixed
+
+- **`react` and `react-native` peer ranges were `*`.** The library is a
+  TurboModule built against the New Architecture and needs React Native
+  0.88 or newer, but it told npm that any version would do — so it
+  installed cleanly on an old release and failed later in the native
+  build, where the error says nothing about the cause. Now
+  `react >=19.0.0` and `react-native >=0.88.0`, which is what the
+  optional peers already declared for themselves.
+
+  Installing on an older React Native will now warn at install time.
+  Those installs could not have worked; they just failed later and less
+  clearly.
+
 ## [2.2.1] — 2026-12-11
 
 A readability release. No API changed; what changed is how much the
@@ -111,5 +127,6 @@ These change what you hear. None of them change an API.
 - **`Source.kind`** gained `'sampler'`. Reading it is unaffected; an
   exhaustive `switch` over the old three values will need a fourth arm.
 
+[2.2.2]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.2
 [2.2.1]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.1
 [2.2.0]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.0

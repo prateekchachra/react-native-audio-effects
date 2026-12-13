@@ -548,6 +548,73 @@ an app that never records never asks.
 
 ---
 
+## Sampler
+
+A recording played across the keyboard. iOS only — `Sampler.create()`
+rejects with `EFFECT_UNAVAILABLE` on Android, where there is no sampler
+to build on.
+
+```ts
+import { Sampler } from 'react-native-audio-effects';
+
+const sampler = await Sampler.create({ uri, rootNote: 60 });
+
+sampler.noteOn(64, { velocity: 100 });
+sampler.noteOff(64);
+sampler.allNotesOff();
+
+await sampler.loadSample(otherUri, { rootNote: 48 });
+```
+
+| Member                                   | Does                                            |
+| ---------------------------------------- | ----------------------------------------------- |
+| `Sampler.create(options?)`               | allocates one; `uri` loads a sample immediately |
+| `loadSample(uri, options?)`              | replaces the sample, keeping the chain          |
+| `noteOn(note, { velocity? })`            | starts a note. Synchronous: it is a key press   |
+| `noteOff(note)` / `allNotesOff()`        | releases                                        |
+| `setEnvelopeParam(key, value)`           | ADSR, in milliseconds (sustain is a level)      |
+| `setAmplitude(level)`                    | output level, 0..1                              |
+| `addEffect` / `removeEffect` / `effects` | the chain, as on any source                     |
+| `loaded`                                 | what the current sample turned out to be        |
+| `source`                                 | the underlying `Source`, for volume and pan     |
+
+**`rootNote` is the tuning of the whole instrument**, not metadata. Every
+other note is that recording resampled, so a sample recorded at C3 and
+declared as C4 plays an octave out everywhere. A sample fetched from a
+library arrives with no reliable pitch information, which is why this is
+a declared assumption you can correct rather than something guessed.
+
+### Why it is not a PolySynth
+
+`PolySynth` makes polyphony out of one native source per voice, and each
+source is about six AVAudioEngine nodes. The pool is capped at eight
+sources because sixteen reached 106 attached nodes and the next
+`addEffect` killed the engine.
+
+The sampler is a single audio unit that allocates its own voices, so a
+ten-note chord costs the same as one note. None of the unison vocabulary
+applies to it: width comes from the recording and from the chain.
+
+### The voice pool
+
+```ts
+import {
+  unisonForPolyphony,
+  MAX_VOICE_SOURCES,
+} from 'react-native-audio-effects';
+
+unisonForPolyphony(4, 7); // 2 — four notes will not fit seven-voice unison
+```
+
+Unison is spent **per note**. `MAX_VOICE_SOURCES` is 8, so a seven-voice
+supersaw leaves room for one note and a four-note chord sounds as one —
+silently, because nothing throws. `unisonForPolyphony(voices, wanted)`
+returns the widest unison that still leaves room for `voices` notes, and
+`SoundAgent` applies it automatically when it knows a chord is coming,
+reporting the trade in `result.changes`.
+
+---
+
 ## SoundAgent (`sound-design`)
 
 Type what you want; the synth becomes it, and plays.
@@ -560,6 +627,34 @@ await agent.run('play a A#7 chord'); // it plays
 await agent.run('brighter'); // relative to what it is now
 await agent.run('jazz progression in F at 120');
 ```
+
+| Option            | Does                                                       |
+| ----------------- | ---------------------------------------------------------- |
+| `synth`           | the `PolySynth` to drive (required)                        |
+| `sampler`         | a `Sampler`, for words naming a real instrument            |
+| `rebuild`         | builds a new synth when the waveform or unison must change |
+| `provideSample`   | finds a recording for an instrument                        |
+| `onNotes`         | called whenever the sounding notes change                  |
+| `interpret`       | replaces the vocabulary parser with a model                |
+| `octave`, `tempo` | defaults for what gets played                              |
+
+```ts
+agent.stop(); // release everything now
+await agent.reset(); // empty the chain, forget the patch and the chord
+```
+
+**It remembers what it last played.** An instruction naming no notes
+("brighter") replays the last chord, so the change can be heard rather
+than merely reported — `result.performance.replayed` marks it. Something
+already sounding is left alone, because a live parameter write is
+already audible on it.
+
+**`reset()` exists because the words are relative.** "Brighter" means
+brighter than it is now, which is what makes it worth typing twice and
+also means no phrase gets you back. Typing `reset`, `start over`,
+`clean slate`, `plain` or `from scratch` does the same thing. The
+pattern is anchored to the whole prompt: `reset the delay a bit` is a
+sentence about a delay and leaves the patch alone.
 
 **Nothing is saved.** There is no preset here on purpose: the
 instruction applies to the live patch, which is what makes "brighter"
@@ -608,6 +703,91 @@ new synth. Pass `rebuild` and the agent does it; without one the change
 is reported in `needsRebuild` rather than silently skipped. Either way
 `result.changes` says what actually happened, in words.
 
+### Naming a parameter
+
+A trait is an adjective that moves several things. An adjustment names
+**one** control and a direction, and bundles nothing else — the player
+has already said what they want, and adding anything to "less decay"
+puts words in their mouth.
+
+```ts
+import {
+  parseAdjustments,
+  applyAdjustments,
+  ADJUSTABLES,
+} from 'react-native-audio-effects';
+
+await agent.run('less decay');
+await agent.run('more reverb, faster tremolo');
+await agent.run('no delay');
+
+parseAdjustments('a bit less decay'); // [{ adjustable, target, direction: 'down', … }]
+applyAdjustments(spec, parseAdjustments('less decay')); // a new SoundSpec
+```
+
+`ADJUSTABLES` holds the 17 parameters worth saying out loud: `attack`,
+`decay`, `sustain`, `release`, `detune`, `width`, `volume`, `cutoff`,
+`resonance`, `reverb`, `room`, `delay`, `feedback`, `delay time`,
+`chorus`, `drive`, `tremolo`. Modifiers: `more`, `less`, `no`, `higher`,
+`lower`, `longer`, `shorter`, `faster`, `slower`, `remove`, `kill`.
+
+Four rules it follows:
+
+- **A step is a ratio where the parameter says it is.** Attack runs to
+  four seconds, so easing half the distance from 3 ms lands on two
+  seconds. Where the schema's `taper` is `log` the step is a factor
+  instead — `more attack` is 3 → 6 ms, `higher cutoff` is an octave.
+- **"Faster" is not "more".** Where a word has both a speed and an
+  amount, `speed` names the other target: `more tremolo` is its depth,
+  `faster tremolo` its rate.
+- **Nothing is added in order to turn it down.** `more reverb` on a dry
+  patch adds a reverb; `less reverb` and `no reverb` on that patch do
+  nothing.
+- **A bare parameter is not an instruction.** "a patch with reverb" says
+  nothing about direction, so it changes nothing.
+
+Asking for less of an _adjective_ works too: `less bright` applies the
+trait's declared `opposite` (`dark`). Where a trait has no genuine
+inverse the word is reported in `understood.ignored` and nothing is
+applied, because admitting it beats a near-enough opposite.
+
+### Instruments the synth cannot be
+
+`piano` is not a tone, it is an object — a hundred inharmonic strings
+struck by hammers, which no filter reaches from a sawtooth. Those words
+route to the sampler.
+
+```ts
+import {
+  chooseInstrument,
+  SAMPLED_INSTRUMENTS,
+} from 'react-native-audio-effects';
+
+chooseInstrument('a jazzy piano', { samplerAvailable: true });
+// { kind: 'sampler', instrument: { name: 'piano', query: 'piano single note C4', … } }
+
+chooseInstrument('a jazzy piano', { samplerAvailable: false });
+// { kind: 'generator', substituteFor: …, patch: 'epiano' }
+```
+
+`SAMPLED_INSTRUMENTS` covers `piano`, `rhodes`, `guitar`, `strings`,
+`flute`, `brass` and `voice`. Each names a `query` for a sample library,
+an assumed `rootNote`, and the `fallbackPatch` that stands in where
+there is no sampler. **The fallback says that it is one** —
+`result.changes` carries "piano: none found, using epiano" rather than
+quietly sounding like a synth.
+
+The agent fetches through a hook, so the library does not choose a
+sample source for you:
+
+```ts
+new SoundAgent({
+  synth,
+  sampler,
+  provideSample: async (instrument) => findMeOne(instrument.query),
+});
+```
+
 ### Chords and progressions
 
 `parseChord()` reads the notation people write: `A#7`, `Dm7b5`, `CΔ`,
@@ -617,11 +797,23 @@ while everything else stays forgiving.
 
 `PROGRESSIONS` are stored as roman numerals so one entry works in every
 key: `ii-V-I`, `turnaround`, `minor-ii-V-i`, `blues`, `coltrane`, `pop`,
-`circle`. A genre word implies one, and `jazz` also implies a rootless
-voicing — the bass has the root and the fifth says nothing, so plain
-triads sound thin.
+`circle`. A genre word implies one, and a tempo and a voicing with it.
 
-Voicings: `close`, `spread`, `rootless`, `shell`.
+Voicings: `close`, `spread`, `rootless`, `shell`. **No genre defaults to
+`rootless`**, though a jazz pianist voices a ii-V-I that way: a rootless
+voicing is two guide tones and works because a bass player holds the
+root. Nothing here plays bass, so on its own it is two floating notes,
+quiet enough to be mistaken for silence. Ask for it by name and you get
+it.
+
+**Progressions are voice-led.** `chordNotes()` stacks a chord from its
+own root in a fixed octave, which is right for one chord and wrong for a
+sequence — a ii-V-I comes out with its guide tones leaping an octave
+between chords. `voiceLead(notes, previous)` moves each note by whole
+octaves to sit nearest where the last chord was, so the line steps
+instead of jumping; `voiceMovement(from, to)` measures the distance, and
+is what the tests assert against. Only octaves move, so the chord is
+never changed into another one.
 
 **Timing.** Progressions are scheduled with JavaScript timers, which
 jitter by a few milliseconds. Inaudible on held chords, which is what

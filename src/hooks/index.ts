@@ -17,7 +17,7 @@ import type {
   LevelsEvent,
   ProgressEvent,
 } from '../NativeAudioEffects';
-import { getParam, type EffectType, type Waveform } from '../schema';
+import { getParam, readPitch, type EffectType, type Waveform } from '../schema';
 
 /**
  * Swallow a failure during unmount cleanup.
@@ -201,6 +201,70 @@ export function useLevels(source: Source | undefined, intervalMs = 33) {
   }, [source, intervalMs]);
 
   return levels;
+}
+
+/** Nothing detected: what a tuner shows before anyone sings. */
+const UNVOICED = {
+  hz: 0,
+  midi: 0,
+  note: '',
+  cents: 0,
+  inTune: false,
+  confidence: 0,
+} as const;
+
+/**
+ * The pitch a source is sounding, as a note and how far out of tune.
+ *
+ * Enables detection natively while mounted, and turns it off on unmount
+ * so an app only pays for it on the screen that draws it.
+ *
+ * `minConfidence` rejects frames before they reach your component.
+ * **This is the parameter that decides whether a tuner is usable**: the
+ * detector reports a number for room noise and breath too, and without
+ * a floor the needle dances while nobody is playing. Raise it in a loud
+ * room, lower it for a quiet instrument.
+ */
+export function usePitch(
+  source: Source | undefined,
+  options: { intervalMs?: number; minConfidence?: number } = {}
+) {
+  const { intervalMs = 66, minConfidence = 0.1 } = options;
+  const [pitch, setPitch] = useState<{
+    hz: number;
+    midi: number;
+    note: string;
+    cents: number;
+    inTune: boolean;
+    confidence: number;
+  }>(UNVOICED);
+
+  useEffect(() => {
+    if (!source) {
+      setPitch(UNVOICED);
+      return;
+    }
+
+    AudioEngine.setPitchDetection(true, intervalMs);
+    const unsubscribe = AudioEngine.onPitch((event) => {
+      if (event.sourceId !== source.id) {
+        return;
+      }
+      if (event.confidence < minConfidence || event.frequency <= 0) {
+        setPitch(UNVOICED);
+        return;
+      }
+      setPitch({ ...readPitch(event.frequency), confidence: event.confidence });
+    });
+
+    return () => {
+      unsubscribe();
+      AudioEngine.setPitchDetection(false, intervalMs);
+      setPitch(UNVOICED);
+    };
+  }, [source, intervalMs, minConfidence]);
+
+  return pitch;
 }
 
 /**

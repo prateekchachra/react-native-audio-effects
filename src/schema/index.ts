@@ -150,12 +150,14 @@ export {
 } from './instruments';
 
 export {
+  centsOffset,
   detune,
   frequencyToMidi,
   isBlackKey,
   midiToFrequency,
   noteName,
   octaveStart,
+  readPitch,
   unisonOffsets,
   unisonPans,
   PIANO_HIGHEST,

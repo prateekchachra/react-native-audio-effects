@@ -34,6 +34,7 @@ public final class AudioEffectsImpl: NSObject {
 
   /// Event sinks, wired up by the ObjC++ layer to the generated emitters.
   @objc public var onLevels: ((NSDictionary) -> Void)?
+  @objc public var onPitch: ((NSDictionary) -> Void)?
   @objc public var onProgress: ((NSDictionary) -> Void)?
   @objc public var onError: ((NSDictionary) -> Void)?
   @objc public var onMidiData: ((NSDictionary) -> Void)?
@@ -50,6 +51,22 @@ public final class AudioEffectsImpl: NSObject {
         "peakRight": peakR,
         "rmsLeft": rmsL,
         "rmsRight": rmsR,
+      ])
+    }
+
+    backend.onPitch = { [weak self] id, frequency, amplitude in
+      // Cents and the note name are worked out in JavaScript from the
+      // frequency, so the one definition in `music.ts` is the one every
+      // caller sees. Confidence is the detection amplitude, clamped:
+      // Soundpipe reports level rather than certainty, and level is
+      // what separates a sung note from room noise.
+      let midi = frequency > 0 ? 69 + 12 * log2(frequency / 440) : 0
+      self?.onPitch?([
+        "sourceId": id,
+        "frequency": frequency,
+        "midi": midi,
+        "cents": frequency > 0 ? (midi - midi.rounded()) * 100 : 0,
+        "confidence": min(1, max(0, amplitude)),
       ])
     }
 
@@ -334,6 +351,10 @@ public final class AudioEffectsImpl: NSObject {
 
   @objc public func setMeteringEnabled(_ enabled: Bool, intervalMs: Double) {
     backend.setMeteringEnabled(enabled, intervalMs: intervalMs)
+  }
+
+  @objc public func setPitchEnabled(_ enabled: Bool, intervalMs: Double) {
+    backend.setPitchEnabled(enabled, intervalMs: intervalMs)
   }
 
   /// The current output port type, for the feedback check in `monitoring.ts`.

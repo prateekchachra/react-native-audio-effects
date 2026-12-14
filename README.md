@@ -43,6 +43,10 @@ so a knob can never disagree with the effect behind it.
   formant shaping and pitch shift. iOS only for now.
 - **MIDI controllers** — USB-C, Bluetooth and network, decoded in one place
   and routed to a synth in a single call. iOS only for now.
+- **Pitch detection** — what note is sounding and how many cents out, for
+  tuners, singing trainers and karaoke scoring. `usePitch()` gives you the
+  note, the cents and a confidence floor so a needle does not dance in an
+  empty room. iOS only for now.
 - **Say what you want** — describe a sound and the synth becomes it
   ("warm huge supersaw"), name a parameter and it moves ("less decay",
   "faster tremolo"), or ask for music ("play a CM7", "jazz progression in F").
@@ -57,7 +61,23 @@ so a knob can never disagree with the effect behind it.
 - **TurboModule** on RN 0.88, Swift + AudioKit on iOS, Kotlin + Klarinet
   (Oboe) on Android.
 
-**[Full API reference →](docs/API.md)**
+```ts
+import { AudioEngine, PolySynth } from 'react-native-audio-effects';
+
+await AudioEngine.configure();
+await AudioEngine.start();
+
+const synth = await PolySynth.create({ waveform: 'sawtooth', maxVoices: 6 });
+await synth.addEffect('reverb');
+synth.noteOn(60); // middle C, through the reverb
+```
+
+**[Full API reference →](docs/API.md)** · **[Notes for coding agents →](AGENTS.md)**
+
+> **Building this with an AI agent?** Point it at
+> [`AGENTS.md`](AGENTS.md). Audio bugs compile, run, and sound subtly
+> wrong, so neither a compiler nor a model reviewing its own output
+> catches them — that file lists the ones this library already solves.
 
 ## Install
 

@@ -62,6 +62,59 @@ export function frequencyToMidi(hz: number, tuning = A4_HZ): number {
   return A4_MIDI + 12 * Math.log2(hz / tuning);
 }
 
+/**
+ * How far a frequency sits from the nearest semitone, in cents.
+ *
+ * A cent is a hundredth of a semitone, and the usable range is −50..+50:
+ * beyond that it is nearer the next note and the note name changes with
+ * it. This is the number a tuner draws and a singing app scores, which
+ * is why it is separated from the note itself — "A4" and "17 cents
+ * sharp" answer different questions.
+ *
+ * Returns 0 for a frequency at or below zero, which is what an unvoiced
+ * frame reports.
+ */
+export function centsOffset(hz: number, tuning = A4_HZ): number {
+  if (hz <= 0) {
+    return 0;
+  }
+  const midi = frequencyToMidi(hz, tuning);
+  return (midi - Math.round(midi)) * 100;
+}
+
+/**
+ * A frequency read as a note: what it is, and how far out of tune.
+ *
+ * `inTune` uses ±5 cents, which is roughly where a trained ear stops
+ * hearing a difference on a sustained note. It is deliberately not a
+ * tolerance the caller passes, so two parts of an app cannot disagree
+ * about what in tune means; take `cents` and judge it yourself if you
+ * want a different bar.
+ */
+export function readPitch(
+  hz: number,
+  tuning = A4_HZ
+): {
+  readonly hz: number;
+  readonly midi: number;
+  readonly note: string;
+  readonly cents: number;
+  readonly inTune: boolean;
+} {
+  if (hz <= 0) {
+    return { hz: 0, midi: 0, note: '', cents: 0, inTune: false };
+  }
+  const midi = frequencyToMidi(hz, tuning);
+  const cents = (midi - Math.round(midi)) * 100;
+  return {
+    hz,
+    midi,
+    note: noteName(midi),
+    cents,
+    inTune: Math.abs(cents) <= 5,
+  };
+}
+
 /** `60` → `"C4"`. Octave numbering is scientific pitch notation. */
 export function noteName(midi: number): string {
   const rounded = Math.round(midi);

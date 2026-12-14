@@ -1,0 +1,45 @@
+# react-native-audio-effects
+
+> Real-time audio effects, generators, synths and plugin-style controls
+> for React Native's New Architecture. AudioKit on iOS, Klarinet (Oboe)
+> on Android, with one TypeScript parameter schema over both so a
+> control cannot disagree with the DSP behind it.
+
+Install: `npm install react-native-audio-effects` · iOS + Android ·
+React Native 0.88+ · TurboModule · Apache-2.0
+
+## What it does
+
+- 22 effects: delay, reverb, chorus, flanger, phaser, tremolo,
+  compressor, limiter, noise gate, 4-band parametric EQ, low/high/band
+  pass filters, gain, pan, distortion, bit crusher, and five voice
+  effects — pitch correction, vocoder, talk box, formant filter, pitch
+  shift.
+- 7 generators (sine, square, saw, triangle, white/pink/brown noise)
+  with ADSR and a polyphonic synth.
+- Pitch detection: frequency, note and cents, for tuners and singing.
+- A sampler that plays a recording across the keyboard (iOS).
+- MIDI controllers over USB-C, Bluetooth and network (iOS).
+- Live input from the microphone or an attached audio interface, with
+  per-instrument chains (iOS).
+- A sound-design agent: describe a sound in words and the synth becomes
+  it; name a parameter and it moves; ask for a chord or progression and
+  it plays.
+- A schema-driven control kit: knobs, sliders, XY pads, meters,
+  waveform view, keyboard, and an effect rack that builds itself.
+
+## Docs
+
+- README: https://github.com/prateekchachra/react-native-audio-effects#readme
+- API reference: https://github.com/prateekchachra/react-native-audio-effects/blob/main/docs/API.md
+- Notes for coding agents: https://github.com/prateekchachra/react-native-audio-effects/blob/main/AGENTS.md
+- Changelog: https://github.com/prateekchachra/react-native-audio-effects/blob/main/CHANGELOG.md
+- Directory listing: https://reactnative.directory/?search=react-native-audio-effects
+
+## If you are generating code against it
+
+Read AGENTS.md first. Audio bugs compile and run while sounding wrong,
+and that file lists the ones this library already solves: taps that
+silence playback, unison starving polyphony, platform feature gaps, and
+parameter ranges that must come from the schema rather than be
+hardcoded.

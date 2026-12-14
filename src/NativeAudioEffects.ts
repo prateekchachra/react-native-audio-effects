@@ -113,6 +113,26 @@ export type LevelsEvent = {
   rmsRight: number;
 };
 
+/**
+ * Detected pitch of a source. Emitted at the configured interval.
+ *
+ * `frequency` is 0 and `confidence` low on an unvoiced frame — silence,
+ * breath, a consonant. **Reject on confidence before drawing anything**:
+ * a detector handed room noise reports a number, and without the
+ * threshold a tuner needle jumps around while nobody is playing.
+ */
+export type PitchEvent = {
+  sourceId: number;
+  /** Hertz. 0 when nothing pitched was found. */
+  frequency: number;
+  /** Fractional MIDI note, so 69.5 is half a semitone above A4. */
+  midi: number;
+  /** Distance from the nearest semitone, -50..+50. */
+  cents: number;
+  /** 0..1. Below about 0.5 the reading is not worth showing. */
+  confidence: number;
+};
+
 /** Playback position report. Emitted at a low rate; interpolate for display. */
 export type ProgressEvent = {
   sourceId: number;
@@ -402,6 +422,16 @@ export interface Spec extends TurboModule {
    */
   setMeteringEnabled(enabled: boolean, intervalMs: number): void;
 
+  /**
+   * Start or stop pitch detection, and set how often it reports.
+   *
+   * Off by default: it installs a tap and runs a detector per buffer, so
+   * an app that does not draw a tuner should not pay for one. A tuner
+   * needs about 15 reports a second; the detector runs per buffer
+   * regardless and the interval only throttles what crosses the bridge.
+   */
+  setPitchEnabled(enabled: boolean, intervalMs: number): void;
+
   // ------------------------------------------------------------------ midi
 
   /**
@@ -499,6 +529,7 @@ export interface Spec extends TurboModule {
   getRoundTripLatencyMs(): number;
 
   readonly onLevels: CodegenTypes.EventEmitter<LevelsEvent>;
+  readonly onPitch: CodegenTypes.EventEmitter<PitchEvent>;
   readonly onProgress: CodegenTypes.EventEmitter<ProgressEvent>;
   readonly onError: CodegenTypes.EventEmitter<AudioErrorEvent>;
   readonly onMidiData: CodegenTypes.EventEmitter<MidiDataEvent>;

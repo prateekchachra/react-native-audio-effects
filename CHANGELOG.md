@@ -5,6 +5,38 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] — 2026-12-14
+
+### Added
+
+- **Pitch detection.** `usePitch(source)` reports what note is sounding
+  and how many cents out of tune it is — the primitive behind a tuner, a
+  singing trainer or karaoke scoring. `AudioEngine.setPitchDetection()`
+  and the `onPitch` event sit underneath it, and `centsOffset()` /
+  `readPitch()` do the arithmetic as pure functions.
+
+  The detector taps the same never-rewired `meter` node the level meter
+  uses. That is deliberate: a tap on a node whose connections change
+  stops updating and has silenced playback in this project twice.
+
+  `confidence` is the detection amplitude rather than a certainty score —
+  Soundpipe reports level, not conviction. It is the right signal for the
+  job it does, which is rejecting silence, breath and room noise before
+  anything is drawn, and `usePitch` filters on it by default.
+
+  Off unless asked for: it installs a tap and runs a detector, which an
+  app without a tuner should not pay for. iOS only; Android no-ops.
+
+- **`AGENTS.md` and `llms.txt`, both shipped in the package.** Audio bugs
+  compile, run and sound wrong, so a model writing fresh DSP has no
+  feedback loop that catches them. These files tell one what this library
+  already solves: taps that silence playback, unison starving polyphony,
+  platform gaps, and the parameter schema it should read instead of
+  hardcoding ranges.
+
+- A copy-paste quickstart at the top of the README, and `description` and
+  `keywords` widened to match what the library actually does.
+
 ## [2.2.2] — 2026-12-13
 
 ### Fixed
@@ -127,6 +159,7 @@ These change what you hear. None of them change an API.
 - **`Source.kind`** gained `'sampler'`. Reading it is unaffected; an
   exhaustive `switch` over the old three values will need a fourth arm.
 
+[2.3.0]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.3.0
 [2.2.2]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.2
 [2.2.1]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.1
 [2.2.0]: https://github.com/prateekchachra/react-native-audio-effects/releases/tag/v2.2.0

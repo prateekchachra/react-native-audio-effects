@@ -32,6 +32,7 @@ static NSString *RNAECodeForError(NSError *error)
     // schedule, not in response to a call, so they are delivered as events.
     __weak __typeof(self) weakSelf = self;
     _impl.onLevels = ^(NSDictionary *payload) { [weakSelf emitOnLevels:payload]; };
+    _impl.onPitch = ^(NSDictionary *payload) { [weakSelf emitOnPitch:payload]; };
     _impl.onProgress = ^(NSDictionary *payload) { [weakSelf emitOnProgress:payload]; };
     _impl.onError = ^(NSDictionary *payload) { [weakSelf emitOnError:payload]; };
 
@@ -325,6 +326,11 @@ static void (^RNAEValueCompletion(RCTPromiseResolveBlock resolve,
 - (void)setMeteringEnabled:(BOOL)enabled intervalMs:(double)intervalMs
 {
   [_impl setMeteringEnabled:enabled intervalMs:intervalMs];
+}
+
+- (void)setPitchEnabled:(BOOL)enabled intervalMs:(double)intervalMs
+{
+  [_impl setPitchEnabled:enabled intervalMs:intervalMs];
 }
 
 - (NSString *)getOutputRoute

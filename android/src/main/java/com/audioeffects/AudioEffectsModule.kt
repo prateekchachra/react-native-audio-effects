@@ -281,6 +281,16 @@ class AudioEffectsModule(reactContext: ReactApplicationContext) :
     )
   }
 
+  /**
+   * Pitch detection is iOS-only for now.
+   *
+   * A no-op rather than a rejection, because the spec declares it
+   * synchronous `void` and there is nothing to reject into. An app that
+   * turns it on simply never receives `onPitch`, which is the same
+   * shape as a source that is silent.
+   */
+  override fun setPitchEnabled(enabled: Boolean, intervalMs: Double) = Unit
+
   // ------------------------------------------------------------- sampler
   //
   // Klarinet has no sampler, and building one means writing voice

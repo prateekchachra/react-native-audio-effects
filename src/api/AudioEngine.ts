@@ -6,6 +6,7 @@ import NativeAudioEffects, {
   type AudioErrorEvent,
   type EngineOptions,
   type LevelsEvent,
+  type PitchEvent,
   type LoadedSource,
   type ProgressEvent,
 } from '../NativeAudioEffects';
@@ -184,6 +185,22 @@ class AudioEngineImpl {
    */
   setMetering(enabled: boolean, intervalMs = 33): void {
     NativeAudioEffects.setMeteringEnabled(enabled, intervalMs);
+  }
+
+  /**
+   * Start or stop pitch detection.
+   *
+   * Off by default: it installs a tap and runs a detector, which an app
+   * without a tuner should not pay for. Fifteen reports a second is
+   * plenty for a needle — faster only makes it jitter.
+   */
+  setPitchDetection(enabled: boolean, intervalMs = 66): void {
+    NativeAudioEffects.setPitchEnabled(enabled, intervalMs);
+  }
+
+  onPitch(listener: (event: PitchEvent) => void): Unsubscribe {
+    const subscription = NativeAudioEffects.onPitch(listener);
+    return () => subscription.remove();
   }
 
   onLevels(listener: (event: LevelsEvent) => void): Unsubscribe {

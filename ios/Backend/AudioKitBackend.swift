@@ -45,12 +45,16 @@ final class AudioKitBackend {
   private var configured = false
 
   private var meteringTimer: DispatchSourceTimer?
+  private var pitchTimer: DispatchSourceTimer?
   /// Remembered so sources created later are metered too — otherwise a
   /// source added after `setMeteringEnabled(true)` silently reports nothing.
   private var meteringEnabled = false
+  private var pitchEnabled = false
 
   /// Emitted at the metering interval for every source with metering on.
   var onLevels: ((Int, Float, Float, Float, Float) -> Void)?
+  /// id, frequency in hertz, amplitude at the time of detection.
+  var onPitch: ((Int, Float, Float) -> Void)?
   /// Emitted at the metering interval for every playing file source.
   var onProgress: ((Int, Double, Double, Bool) -> Void)?
   var onError: ((String, String, Int) -> Void)?
@@ -109,6 +113,7 @@ final class AudioKitBackend {
     queue.sync {
       stopMeteringTimer()
       meteringEnabled = false
+      pitchEnabled = false
       for source in sources.values {
         source.teardown()
       }
@@ -396,6 +401,7 @@ final class AudioKitBackend {
       // Tapped here rather than at creation: the chain is settled by now, and
       // installing a tap before it is leaves the player silent.
       if meteringEnabled { graph.startMetering() }
+      if pitchEnabled { graph.startPitch() }
     }
   }
 
@@ -629,6 +635,45 @@ final class AudioKitBackend {
         onProgress?(id, source.positionSec, source.durationSec, source.isPlaying)
       }
     }
+  }
+
+  // MARK: - Pitch
+
+  func setPitchEnabled(_ enabled: Bool, intervalMs: Double) {
+    queue.sync {
+      stopPitchTimer()
+      pitchEnabled = enabled
+      guard enabled else {
+        for source in sources.values { source.stopPitch() }
+        return
+      }
+      for source in sources.values where source.isPlaying {
+        source.startPitch()
+      }
+
+      // Same bargain metering strikes: the detector runs per buffer
+      // whatever happens, and this only decides how much of it crosses
+      // the bridge. A tuner needs about fifteen a second.
+      let interval = max(16, intervalMs) / 1000
+      let timer = DispatchSource.makeTimerSource(queue: queue)
+      timer.schedule(deadline: .now() + interval, repeating: interval)
+      timer.setEventHandler { [weak self] in self?.emitPitch() }
+      timer.resume()
+      pitchTimer = timer
+    }
+  }
+
+  private func emitPitch() {
+    for (id, source) in sources {
+      if let pitch = source.pitch {
+        onPitch?(id, pitch.frequency, pitch.amplitude)
+      }
+    }
+  }
+
+  private func stopPitchTimer() {
+    pitchTimer?.cancel()
+    pitchTimer = nil
   }
 
   private func stopMeteringTimer() {

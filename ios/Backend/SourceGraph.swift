@@ -159,6 +159,7 @@ final class SourceGraph {
 
   private(set) var slots: [EffectSlot] = []
   private var amplitudeTap: AmplitudeTap?
+  private var pitchTap: PitchTap?
 
   /**
    The engine, so a rebuild can detach the nodes it replaces.
@@ -406,6 +407,43 @@ final class SourceGraph {
     tap.analysisMode = .rms
     tap.start()
     amplitudeTap = tap
+  }
+
+  /**
+   Start detecting pitch.
+
+   On `meter` for the same reason the amplitude tap is: it is wired once
+   at construction and never rewired, and a tap on a node whose
+   connections change stops updating -- which has silenced playback in
+   this project twice. Nothing downstream of this point ever moves.
+
+   The handler is deliberately empty. `PitchTap` exposes its reading as
+   properties, so the emit timer polls them at the rate the caller asked
+   for instead of the detector pushing one event per buffer.
+   */
+  func startPitch() {
+    guard pitchTap == nil else { return }
+    let tap = PitchTap(meter) { _, _ in }
+    tap.start()
+    pitchTap = tap
+  }
+
+  func stopPitch() {
+    pitchTap?.stop()
+    pitchTap = nil
+  }
+
+  /**
+   Current pitch and the level it was found at, or nil when off.
+
+   The second value is amplitude, not a periodicity score: Soundpipe
+   reports how loud the frame was, not how sure it is. It is the best
+   confidence signal available here and it does the job that matters —
+   rejecting silence, breath and room noise before anything is drawn.
+   */
+  var pitch: (frequency: Float, amplitude: Float)? {
+    guard let tap = pitchTap else { return nil }
+    return (tap.leftPitch, tap.amplitude)
   }
 
   func stopMetering() {

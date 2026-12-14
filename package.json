@@ -1,7 +1,7 @@
 {
   "name": "react-native-audio-effects",
-  "version": "2.2.2",
-  "description": "Professional audio effects, generators and plugin-style UI controls for React Native",
+  "version": "2.3.0",
+  "description": "Real-time audio for React Native: 22 effects, synths, sampler, MIDI, live input, pitch detection and schema-driven controls. AudioKit on iOS, Oboe on Android.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
   "exports": {
@@ -25,6 +25,8 @@
   "files": [
     "src",
     "CHANGELOG.md",
+    "AGENTS.md",
+    "llms.txt",
     "lib",
     "android",
     "ios",
@@ -70,7 +72,26 @@
     "audiokit",
     "oboe",
     "turbo-module",
-    "new-architecture"
+    "new-architecture",
+    "pitch-detection",
+    "tuner",
+    "pitch-correction",
+    "autotune",
+    "vocoder",
+    "talkbox",
+    "midi",
+    "sampler",
+    "synth",
+    "polyphony",
+    "real-time-audio",
+    "low-latency",
+    "audio-engine",
+    "sound-design",
+    "microphone",
+    "audio-interface",
+    "voice-effects",
+    "music",
+    "expo"
   ],
   "repository": {
     "type": "git",
